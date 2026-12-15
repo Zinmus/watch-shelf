@@ -5,7 +5,7 @@ import { clampWatchedEpisodeCount } from '@/domain/tvProgress'
 
 const props = defineProps<{
   modelValue: number
-  total: number
+  total: number | null
   disabled?: boolean
   label?: string
   active?: boolean
@@ -34,9 +34,10 @@ const accessibleProgressName = computed(() =>
 )
 
 const progressLabel = computed(() => props.label ?? 'Episodes')
+const totalLabel = computed(() => (props.total === null ? '' : `/${props.total}`))
 
 const progressWidth = computed(() => {
-  const digitCount = String(Math.max(props.total, 0)).length
+  const digitCount = String(props.total ?? normalizedValue.value).length
   return `${Math.max(digitCount * 2 + 1, 5)}ch`
 })
 
@@ -48,8 +49,7 @@ const incrementDisabled = computed(
   () =>
     props.disabled ||
     editing.value ||
-    props.total === 0 ||
-    normalizedValue.value >= props.total,
+    (props.total !== null && normalizedValue.value >= props.total),
 )
 
 function decrement() {
@@ -57,7 +57,7 @@ function decrement() {
 }
 
 function increment() {
-  emit('commit', Math.min(normalizedValue.value + 1, props.total))
+  emit('commit', clampWatchedEpisodeCount(normalizedValue.value + 1, props.total))
 }
 
 async function startEditing() {
@@ -178,14 +178,14 @@ watch(progressLabel, () => void nextTick(updateLabelTruncation))
             inputmode="numeric"
             step="1"
             :min="0"
-            :max="total"
+            :max="total ?? undefined"
             :aria-label="accessibleProgressName"
             class="w-8 rounded border border-gray-300 bg-white px-1 py-0.5 text-right text-xs text-gray-950 tabular-nums focus:border-gray-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:focus:border-gray-400"
             @blur="commitEdit()"
             @keydown.enter.prevent="commitEdit(true)"
             @keydown.esc.prevent="cancelEdit"
           />
-          <span>/{{ total }}</span>
+          <span v-if="totalLabel">{{ totalLabel }}</span>
         </template>
 
         <button
@@ -198,7 +198,7 @@ watch(progressLabel, () => void nextTick(updateLabelTruncation))
           :disabled="disabled"
           @click="startEditing"
         >
-          {{ normalizedValue }}/{{ total }}
+          {{ normalizedValue }}{{ totalLabel }}
         </button>
       </div>
 

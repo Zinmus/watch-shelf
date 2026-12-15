@@ -1,13 +1,10 @@
+import { clampWatchedEpisodeCount } from '@/domain/tvProgress'
 import type { LibraryStatus } from '@/types/library'
 
 export interface TvLibraryState {
   status: LibraryStatus
   watchedEpisodeCount: number
   totalEpisodeCount: number | null
-}
-
-function normalizeWatchedEpisodeCount(value: number) {
-  return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0
 }
 
 export function normalizeTotalEpisodeCount(value: number | null) {
@@ -19,130 +16,44 @@ export function normalizeTotalEpisodeCount(value: number | null) {
   return normalizedValue > 0 ? normalizedValue : null
 }
 
-export function hasKnownEpisodeTotal(totalEpisodeCount: number | null) {
-  return normalizeTotalEpisodeCount(totalEpisodeCount) !== null
-}
-
-export function createTvLibraryState(
-  status: LibraryStatus,
+export function deriveTvLibraryState(
   watchedEpisodeCount: number,
   totalEpisodeCount: number | null,
-): TvLibraryState | null {
-  const normalizedTotal = normalizeTotalEpisodeCount(totalEpisodeCount)
-  const normalizedWatched = normalizeWatchedEpisodeCount(watchedEpisodeCount)
+): TvLibraryState {
+  const total = normalizeTotalEpisodeCount(totalEpisodeCount)
+  const watched = clampWatchedEpisodeCount(watchedEpisodeCount, total)
+  const status = watched === total ? 'completed' : watched > 0 ? 'watching' : 'planned'
 
-  if (status === 'completed') {
-    return normalizedTotal === null
-      ? null
-      : {
-          status: 'completed',
-          watchedEpisodeCount: normalizedTotal,
-          totalEpisodeCount: normalizedTotal,
-        }
-  }
-
-  if (normalizedTotal !== null) {
-    const clampedWatched = Math.min(normalizedWatched, normalizedTotal)
-
-    return {
-      status: clampedWatched === normalizedTotal ? 'completed' : status,
-      watchedEpisodeCount: clampedWatched,
-      totalEpisodeCount: normalizedTotal,
-    }
-  }
-
-  return {
-    status,
-    watchedEpisodeCount: normalizedWatched,
-    totalEpisodeCount: null,
-  }
+  return { status, watchedEpisodeCount: watched, totalEpisodeCount: total }
 }
 
-export function applyTvProgressChange(
-  current: TvLibraryState,
-  watchedEpisodeCount: number,
-): TvLibraryState {
-  const totalEpisodeCount = normalizeTotalEpisodeCount(current.totalEpisodeCount)
-  const normalizedWatched = normalizeWatchedEpisodeCount(watchedEpisodeCount)
-
-  if (totalEpisodeCount === null) {
-    return {
-      ...current,
-      watchedEpisodeCount: normalizedWatched,
-      totalEpisodeCount,
-    }
-  }
-
-  const clampedWatched = Math.min(normalizedWatched, totalEpisodeCount)
-
-  return {
-    status:
-      clampedWatched === totalEpisodeCount
-        ? 'completed'
-        : current.status === 'completed'
-          ? 'planned'
-          : current.status,
-    watchedEpisodeCount: clampedWatched,
-    totalEpisodeCount,
-  }
+export function isTvLibraryStatusAvailable(status: LibraryStatus, totalEpisodeCount: number | null) {
+  const total = normalizeTotalEpisodeCount(totalEpisodeCount)
+  return (
+    status === 'planned' ||
+    (status === 'watching' && total !== 1) ||
+    (status === 'completed' && total !== null)
+  )
 }
 
 export function applyTvStatusChange(
-  current: TvLibraryState,
+  watchedEpisodeCount: number,
+  totalEpisodeCount: number | null,
   status: LibraryStatus,
 ): TvLibraryState | null {
-  const totalEpisodeCount = normalizeTotalEpisodeCount(current.totalEpisodeCount)
-
-  if (status === 'completed') {
-    return totalEpisodeCount === null
-      ? null
-      : {
-          status: 'completed',
-          watchedEpisodeCount: totalEpisodeCount,
-          totalEpisodeCount,
-        }
+  if (!isTvLibraryStatusAvailable(status, totalEpisodeCount)) {
+    return null
   }
 
-  if (current.status === 'completed') {
-    return {
-      status,
-      watchedEpisodeCount: 0,
-      totalEpisodeCount,
-    }
+  const current = deriveTvLibraryState(watchedEpisodeCount, totalEpisodeCount)
+  const total = current.totalEpisodeCount
+  if (status === 'planned') {
+    return deriveTvLibraryState(0, total)
+  }
+  if (status === 'completed' && total !== null) {
+    return deriveTvLibraryState(total, total)
   }
 
-  return applyTvProgressChange(
-    { ...current, status, totalEpisodeCount },
-    current.watchedEpisodeCount,
-  )
-}
-
-export function reconcileTvEpisodeTotal(
-  current: TvLibraryState,
-  totalEpisodeCount: number | null,
-): TvLibraryState {
-  const normalizedTotal = normalizeTotalEpisodeCount(totalEpisodeCount)
-
-  if (normalizedTotal === null) {
-    return {
-      ...current,
-      totalEpisodeCount: normalizedTotal,
-    }
-  }
-
-  const watchedEpisodeCount = Math.min(
-    normalizeWatchedEpisodeCount(current.watchedEpisodeCount),
-    normalizedTotal,
-  )
-
-  return {
-    status:
-      watchedEpisodeCount === normalizedTotal
-        ? 'completed'
-        : current.status === 'completed'
-          ? 'planned'
-          : current.status,
-    watchedEpisodeCount,
-    totalEpisodeCount: normalizedTotal,
-  }
+  const nextCount = Math.max(1, current.watchedEpisodeCount)
+  return deriveTvLibraryState(total === null ? nextCount : Math.min(nextCount, total - 1), total)
 }

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import LibraryStatusControl from '@/components/LibraryStatusControl.vue'
 import ReleaseStatusBadge from '@/components/ReleaseStatusBadge.vue'
 import TvProgressControl from '@/components/TvProgressControl.vue'
 import TvSeasonProgressList from '@/components/TvSeasonProgressList.vue'
@@ -13,10 +14,9 @@ import {
   removeLibraryEntry,
   saveLibraryEntry,
   updateTvLibraryProgress,
-  updateTvLibraryStatus,
 } from '@/data/library'
 import { normalizeReleaseStatus } from '@/domain/releaseStatus'
-import { hasKnownEpisodeTotal } from '@/domain/tvLibraryState'
+import { normalizeTotalEpisodeCount } from '@/domain/tvLibraryState'
 import {
   clampWatchedEpisodeCount,
   deriveSeasonProgress,
@@ -28,8 +28,6 @@ import { setMediaDocumentTitle } from '@/router/documentTitle'
 import type { LibraryEntry, LibraryEntryInput, LibraryStatus } from '@/types/library'
 import type { MediaDetails, MediaType } from '@/types/media'
 
-type StatusSelection = LibraryStatus | 'not-in-library'
-
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500'
 
 const route = useRoute()
@@ -37,7 +35,6 @@ const router = useRouter()
 
 const media = ref<MediaDetails | null>(null)
 const libraryEntry = ref<LibraryEntry | null>(null)
-const selectedStatus = ref<StatusSelection>('not-in-library')
 const loading = ref(false)
 const libraryLoading = ref(false)
 const savingLibrary = ref(false)
@@ -45,33 +42,16 @@ const error = ref<string | null>(null)
 const libraryError = ref<string | null>(null)
 const libraryNotice = ref<string | null>(null)
 
-const MOVIE_STATUS_OPTIONS: { value: StatusSelection; label: string }[] = [
-  { value: 'not-in-library', label: 'Not in library' },
-  { value: 'planned', label: 'Planned' },
-  { value: 'completed', label: 'Completed' },
-]
-
-const TV_STATUS_OPTIONS: { value: StatusSelection; label: string }[] = [
-  { value: 'not-in-library', label: 'Not in library' },
-  { value: 'planned', label: 'Planned' },
-  { value: 'watching', label: 'Watching' },
-  { value: 'completed', label: 'Completed' },
-]
-
-const statusOptions = computed(() =>
-  media.value?.mediaType === 'movie' ? MOVIE_STATUS_OPTIONS : TV_STATUS_OPTIONS,
+const totalMainEpisodeCount = computed(() =>
+  media.value?.mediaType === 'tv'
+    ? normalizeTotalEpisodeCount(getTotalMainEpisodeCount(media.value.seasons))
+    : null,
 )
 
-function isStatusOptionDisabled(status: StatusSelection) {
-  return (
-    media.value?.mediaType === 'tv' &&
-    status === 'completed' &&
-    !hasKnownEpisodeTotal(totalMainEpisodeCount.value)
-  )
-}
-
-const totalMainEpisodeCount = computed(() =>
-  media.value?.mediaType === 'tv' ? getTotalMainEpisodeCount(media.value.seasons) : 0,
+const libraryEpisodeTotal = computed(() =>
+  libraryEntry.value?.mediaType === 'tv'
+    ? libraryEntry.value.totalEpisodeCount
+    : totalMainEpisodeCount.value,
 )
 
 const watchedEpisodeCount = computed(() =>
@@ -111,37 +91,15 @@ function goBack() {
   void router.replace({ name: 'home' })
 }
 
-function getEntryStatus(): StatusSelection {
-  return libraryEntry.value?.status ?? 'not-in-library'
-}
-
-function getLibraryEntryInput(): LibraryEntryInput {
-  if (!media.value) {
-    throw new Error('Media details are unavailable.')
-  }
-
-  if (media.value.mediaType === 'tv') {
-    return {
-      tmdbId: media.value.id,
-      mediaType: 'tv',
-      title: media.value.title,
-      totalEpisodeCount: totalMainEpisodeCount.value,
-    }
-  }
-
-  return {
-    tmdbId: media.value.id,
-    mediaType: 'movie',
-    title: media.value.title,
-  }
+function getLibraryEntryInput(title: MediaDetails): LibraryEntryInput {
+  const details = { tmdbId: title.id, title: title.title }
+  return title.mediaType === 'tv'
+    ? { ...details, mediaType: 'tv', totalEpisodeCount: totalMainEpisodeCount.value }
+    : { ...details, mediaType: 'movie' }
 }
 
 async function refreshTvEpisodeTotal(version: number) {
   if (media.value?.mediaType !== 'tv' || libraryEntry.value?.mediaType !== 'tv') {
-    return
-  }
-
-  if (!hasKnownEpisodeTotal(totalMainEpisodeCount.value)) {
     return
   }
 
@@ -151,12 +109,11 @@ async function refreshTvEpisodeTotal(version: number) {
       totalMainEpisodeCount.value,
     )
 
-    if (version !== loadVersion || !updatedEntry) {
+    if (version !== loadVersion) {
       return
     }
 
-    libraryEntry.value = updatedEntry
-    selectedStatus.value = updatedEntry.status
+    libraryEntry.value = updatedEntry ?? null
   } catch (cause) {
     if (version === loadVersion) {
       console.error(cause)
@@ -171,24 +128,18 @@ async function reconcileMovieState(version: number) {
   }
 
   try {
-    savingLibrary.value = true
-    const updatedEntry = await saveLibraryEntry(getLibraryEntryInput(), 'planned')
+    const updatedEntry = await saveLibraryEntry(getLibraryEntryInput(media.value), 'planned')
 
     if (version !== loadVersion) {
       return
     }
 
     libraryEntry.value = updatedEntry
-    selectedStatus.value = updatedEntry.status
     libraryNotice.value = 'Status was updated to Planned for this movie.'
   } catch (cause) {
     if (version === loadVersion) {
       console.error(cause)
       libraryError.value = 'Failed to normalize this movie\'s library state.'
-    }
-  } finally {
-    if (version === loadVersion) {
-      savingLibrary.value = false
     }
   }
 }
@@ -200,7 +151,6 @@ async function loadMedia() {
 
   media.value = null
   libraryEntry.value = null
-  selectedStatus.value = 'not-in-library'
   error.value = null
   libraryError.value = null
   libraryNotice.value = null
@@ -244,17 +194,12 @@ async function loadMedia() {
 
   if (libraryResult.status === 'fulfilled') {
     libraryEntry.value = libraryResult.value ?? null
-    selectedStatus.value =
-      type === 'movie' && libraryResult.value?.status === 'watching'
-        ? 'planned'
-        : (libraryResult.value?.status ?? 'not-in-library')
   } else {
     console.error(libraryResult.reason)
     libraryError.value = 'Failed to load this title\'s library state.'
   }
 
   loading.value = false
-  libraryLoading.value = false
 
   if (detailsResult.status === 'fulfilled' && libraryResult.status === 'fulfilled') {
     if (type === 'movie') {
@@ -263,124 +208,83 @@ async function loadMedia() {
       await refreshTvEpisodeTotal(version)
     }
   }
+
+  if (version === loadVersion) {
+    libraryLoading.value = false
+  }
 }
 
-async function handleStatusChange() {
-  if (!media.value) {
-    return
-  }
-
-  const previousStatus = getEntryStatus()
-  const nextStatus = selectedStatus.value
-
-  if (nextStatus === previousStatus) {
-    return
-  }
-
-  if (
-    media.value.mediaType === 'tv' &&
-    nextStatus === 'completed' &&
-    !hasKnownEpisodeTotal(totalMainEpisodeCount.value)
-  ) {
-    libraryNotice.value = 'Completed is unavailable until the episode total is known.'
-    selectedStatus.value = previousStatus
-    return
-  }
-
-  if (media.value.mediaType === 'tv' && nextStatus === 'completed') {
-    if (
-      watchedEpisodeCount.value < totalMainEpisodeCount.value &&
-      !window.confirm(
-        `Mark this series Completed and set watched progress to ${totalMainEpisodeCount.value}/${totalMainEpisodeCount.value}?`,
-      )
-    ) {
-      selectedStatus.value = previousStatus
-      return
-    }
-  } else if (
-    media.value.mediaType === 'tv' &&
-    previousStatus === 'completed' &&
-    (nextStatus === 'planned' || nextStatus === 'watching') &&
-    !window.confirm(
-      `Leave Completed and reset watched progress to 0/${totalMainEpisodeCount.value}?`,
-    )
-  ) {
-    selectedStatus.value = previousStatus
-    return
-  }
-
-  if (nextStatus === 'not-in-library') {
-    if (!libraryEntry.value) {
-      return
-    }
-
-    if (
-      media.value.mediaType === 'tv' &&
-      watchedEpisodeCount.value > 0 &&
-      !window.confirm('Remove this title and delete its episode progress?')
-    ) {
-      selectedStatus.value = previousStatus
-      return
-    }
-  }
-
+async function changeLibraryEntry(
+  change: () => Promise<LibraryEntry | null>,
+  errorMessage: string,
+) {
+  const version = loadVersion
   try {
     savingLibrary.value = true
     libraryError.value = null
     libraryNotice.value = null
-
-    if (nextStatus === 'not-in-library') {
-      await removeLibraryEntry(media.value.mediaType, media.value.id)
-      libraryEntry.value = null
-      return
+    const updatedEntry = await change()
+    if (version === loadVersion) {
+      libraryEntry.value = updatedEntry
     }
-
-    if (media.value.mediaType === 'tv' && libraryEntry.value) {
-      libraryEntry.value = await updateTvLibraryStatus(media.value.id, nextStatus)
-    } else {
-      libraryEntry.value = await saveLibraryEntry(
-        getLibraryEntryInput(),
-        nextStatus,
-        0,
-      )
-    }
-
-    selectedStatus.value = libraryEntry.value.status
   } catch (cause) {
     console.error(cause)
-    libraryError.value = 'Failed to update this title\'s library state.'
-    selectedStatus.value = previousStatus
+    if (version === loadVersion) {
+      libraryError.value = errorMessage
+    }
   } finally {
-    savingLibrary.value = false
+    if (version === loadVersion) {
+      savingLibrary.value = false
+    }
   }
 }
 
-async function updateProgress(requestedCount: number) {
-  if (media.value?.mediaType !== 'tv' || libraryEntry.value?.mediaType !== 'tv') {
+function handleStatusChange(status: LibraryStatus) {
+  if (!media.value || savingLibrary.value || status === libraryEntry.value?.status) {
     return
   }
 
-  const nextCount = clampWatchedEpisodeCount(
-    requestedCount,
-    totalMainEpisodeCount.value,
+  const input = getLibraryEntryInput(media.value)
+  void changeLibraryEntry(
+    () => saveLibraryEntry(input, status),
+    "Failed to update this title's library state.",
   )
+}
 
-  if (nextCount === watchedEpisodeCount.value) {
+function handleRemove() {
+  const entry = libraryEntry.value
+  if (!entry || savingLibrary.value) {
     return
   }
 
-  try {
-    savingLibrary.value = true
-    libraryError.value = null
-    libraryNotice.value = null
-    libraryEntry.value = await updateTvLibraryProgress(media.value.id, nextCount)
-    selectedStatus.value = libraryEntry.value.status
-  } catch (cause) {
-    console.error(cause)
-    libraryError.value = 'Failed to update episode progress.'
-  } finally {
-    savingLibrary.value = false
+  const message = entry.mediaType === 'tv'
+    ? 'Remove this title and delete its episode progress?'
+    : 'Remove this title from your library?'
+  if (!window.confirm(message)) {
+    return
   }
+
+  void changeLibraryEntry(async () => {
+    await removeLibraryEntry(entry.mediaType, entry.tmdbId)
+    return null
+  }, 'Failed to remove this title from your library.')
+}
+
+function updateProgress(requestedCount: number) {
+  const entry = libraryEntry.value
+  if (entry?.mediaType !== 'tv' || savingLibrary.value) {
+    return
+  }
+
+  const nextCount = clampWatchedEpisodeCount(requestedCount, entry.totalEpisodeCount)
+  if (nextCount === entry.watchedEpisodeCount) {
+    return
+  }
+
+  void changeLibraryEntry(
+    () => updateTvLibraryProgress(entry.tmdbId, nextCount),
+    'Failed to update episode progress.',
+  )
 }
 
 function updateSeasonProgress(seasonNumber: number, requestedCount: number) {
@@ -388,7 +292,7 @@ function updateSeasonProgress(seasonNumber: number, requestedCount: number) {
     return
   }
 
-  void updateProgress(
+  updateProgress(
     getGlobalProgressForSeason(
       media.value.seasons,
       seasonNumber,
@@ -430,35 +334,25 @@ watch(() => [route.params.type, route.params.id], loadMedia, {
             <p v-if="libraryLoading" class="text-sm text-gray-500 dark:text-gray-400">Loading library status...</p>
 
             <template v-else>
-              <label>
-                <span class="sr-only">Status</span>
-                <select
-                  v-model="selectedStatus"
-                  :disabled="savingLibrary"
-                  class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-950 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:disabled:bg-gray-800 dark:disabled:text-gray-500"
-                  @change="handleStatusChange"
-                >
-                  <option
-                    v-for="option in statusOptions"
-                    :key="option.value"
-                    :value="option.value"
-                    :disabled="isStatusOptionDisabled(option.value)"
-                  >
-                    {{ option.label }}
-                  </option>
-                </select>
-              </label>
+              <LibraryStatusControl
+                :status="libraryEntry?.status"
+                :media-type="media.mediaType"
+                :total-episode-count="libraryEpisodeTotal"
+                :disabled="savingLibrary"
+                @select="handleStatusChange"
+                @remove="handleRemove"
+              />
 
               <div v-if="showTvProgress" class="space-y-4 pt-2">
                 <TvProgressControl
                   :model-value="watchedEpisodeCount"
-                  :total="totalMainEpisodeCount"
+                  :total="libraryEpisodeTotal"
                   :disabled="savingLibrary"
                   @commit="updateProgress"
                 />
 
                 <TvSeasonProgressList
-                  v-if="seasonProgress.length > 1"
+                  v-if="libraryEpisodeTotal !== null && seasonProgress.length > 1"
                   :seasons="seasonProgress"
                   :disabled="savingLibrary"
                   @commit="updateSeasonProgress"

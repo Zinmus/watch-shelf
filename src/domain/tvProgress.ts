@@ -37,11 +37,11 @@ export function getTotalMainEpisodeCount(seasons: TvSeasonSummary[]) {
   )
 }
 
-export function clampWatchedEpisodeCount(value: number, totalEpisodeCount: number) {
-  const normalizedTotal = normalizeEpisodeCount(totalEpisodeCount)
-  const normalizedValue = Number.isFinite(value) ? Math.trunc(value) : 0
-
-  return Math.min(Math.max(normalizedValue, 0), normalizedTotal)
+export function clampWatchedEpisodeCount(value: number, totalEpisodeCount: number | null) {
+  const normalizedValue = normalizeEpisodeCount(value)
+  return totalEpisodeCount === null
+    ? normalizedValue
+    : Math.min(normalizedValue, normalizeEpisodeCount(totalEpisodeCount))
 }
 
 export function deriveSeasonProgress(

@@ -32,7 +32,7 @@ export interface MovieLibraryEntryInput extends LibraryEntryInputBase {
 
 export interface TvLibraryEntryInput extends LibraryEntryInputBase {
   mediaType: 'tv'
-  totalEpisodeCount: number
+  totalEpisodeCount: number | null
 }
 
 export type LibraryEntryInput = MovieLibraryEntryInput | TvLibraryEntryInput

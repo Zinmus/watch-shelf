@@ -13,12 +13,18 @@ import {
   requestToPromise,
   transactionToPromise,
 } from '@/data/database'
-import {
-  applyTvProgressChange,
-  applyTvStatusChange,
-  createTvLibraryState,
-  reconcileTvEpisodeTotal,
-} from '@/domain/tvLibraryState'
+import { applyTvStatusChange, deriveTvLibraryState } from '@/domain/tvLibraryState'
+
+function normalizeLibraryEntry(entry: LibraryEntry): LibraryEntry {
+  if (entry.mediaType !== 'tv') {
+    return entry
+  }
+
+  return {
+    ...entry,
+    ...deriveTvLibraryState(entry.watchedEpisodeCount, entry.totalEpisodeCount),
+  }
+}
 
 export async function getLibraryEntry(
   mediaType: MediaType,
@@ -30,7 +36,8 @@ export async function getLibraryEntry(
     .objectStore(LIBRARY_STORE)
     .get(createLibraryEntryKey(mediaType, tmdbId))
 
-  return requestToPromise<LibraryEntry | undefined>(request)
+  const entry = await requestToPromise<LibraryEntry | undefined>(request)
+  return entry && normalizeLibraryEntry(entry)
 }
 
 export async function getLibraryEntries(): Promise<LibraryEntry[]> {
@@ -38,14 +45,18 @@ export async function getLibraryEntries(): Promise<LibraryEntry[]> {
   const transaction = database.transaction(LIBRARY_STORE, 'readonly')
   const request = transaction.objectStore(LIBRARY_STORE).getAll()
 
-  return requestToPromise<LibraryEntry[]>(request)
+  const entries = await requestToPromise<LibraryEntry[]>(request)
+  return entries.map(normalizeLibraryEntry)
 }
 
 export async function saveLibraryEntry(
   input: LibraryEntryInput,
   status: LibraryStatus,
-  watchedEpisodeCount?: number,
 ): Promise<LibraryEntry> {
+  if (input.mediaType === 'movie' && status === 'watching') {
+    throw new Error('Watching is unavailable for movies.')
+  }
+
   const database = await openDatabase()
   const transaction = database.transaction(LIBRARY_STORE, 'readwrite')
   const transactionComplete = transactionToPromise(transaction)
@@ -64,17 +75,16 @@ export async function saveLibraryEntry(
   let entry: LibraryEntry
 
   if (input.mediaType === 'tv') {
-    const tvState = createTvLibraryState(
-      status,
-      watchedEpisodeCount ??
-        (existingEntry?.mediaType === 'tv' ? existingEntry.watchedEpisodeCount : 0),
+    const tvState = applyTvStatusChange(
+      existingEntry?.mediaType === 'tv' ? existingEntry.watchedEpisodeCount : 0,
       input.totalEpisodeCount,
+      status,
     )
 
     if (!tvState) {
       transaction.abort()
       await transactionComplete.catch(() => undefined)
-      throw new Error('A TV title cannot be completed without a known episode total.')
+      throw new Error('This TV library transition is not available.')
     }
 
     entry = {
@@ -95,9 +105,9 @@ export async function saveLibraryEntry(
   return entry
 }
 
-async function updateTvLibraryState(
+export async function updateTvLibraryProgress(
   tmdbId: number,
-  transition: (entry: TvLibraryEntry) => TvLibraryEntry | null,
+  watchedEpisodeCount: number,
 ): Promise<TvLibraryEntry> {
   const database = await openDatabase()
   const transaction = database.transaction(LIBRARY_STORE, 'readwrite')
@@ -112,16 +122,9 @@ async function updateTvLibraryState(
     throw new Error('TV library entry not found.')
   }
 
-  const nextEntry = transition(existingEntry)
-
-  if (!nextEntry) {
-    transaction.abort()
-    await transactionComplete.catch(() => undefined)
-    throw new Error('This TV library transition is not available.')
-  }
-
   const entry: TvLibraryEntry = {
-    ...nextEntry,
+    ...existingEntry,
+    ...deriveTvLibraryState(watchedEpisodeCount, existingEntry.totalEpisodeCount),
     updatedAt: new Date().toISOString(),
   }
 
@@ -131,23 +134,9 @@ async function updateTvLibraryState(
   return entry
 }
 
-export function updateTvLibraryStatus(tmdbId: number, status: LibraryStatus) {
-  return updateTvLibraryState(tmdbId, (entry) => {
-    const nextState = applyTvStatusChange(entry, status)
-    return nextState ? { ...entry, ...nextState } : null
-  })
-}
-
-export function updateTvLibraryProgress(tmdbId: number, watchedEpisodeCount: number) {
-  return updateTvLibraryState(tmdbId, (entry) => ({
-    ...entry,
-    ...applyTvProgressChange(entry, watchedEpisodeCount),
-  }))
-}
-
 export async function refreshTvLibraryMetadata(
   tmdbId: number,
-  totalEpisodeCount: number,
+  totalEpisodeCount: number | null,
 ): Promise<TvLibraryEntry | undefined> {
   const database = await openDatabase()
   const transaction = database.transaction(LIBRARY_STORE, 'readwrite')
@@ -161,7 +150,7 @@ export async function refreshTvLibraryMetadata(
     return undefined
   }
 
-  const nextState = reconcileTvEpisodeTotal(existingEntry, totalEpisodeCount)
+  const nextState = deriveTvLibraryState(existingEntry.watchedEpisodeCount, totalEpisodeCount)
 
   if (
     existingEntry.status === nextState.status &&
