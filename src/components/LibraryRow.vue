@@ -1,48 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-
 import type { LibraryEntry } from '@/types/library'
 
-const props = defineProps<{
-  entry: LibraryEntry
-}>()
-
+const props = defineProps<{ entry: LibraryEntry; index: number }>()
 const progressLabel = computed(() => {
-  if (props.entry.mediaType !== 'tv') {
-    return null
-  }
-
-  if (props.entry.totalEpisodeCount === null) {
-    return `${props.entry.watchedEpisodeCount} watched`
-  }
-
+  if (props.entry.mediaType !== 'tv') return '—'
+  if (props.entry.totalEpisodeCount === null) return `${props.entry.watchedEpisodeCount} watched`
   return `${props.entry.watchedEpisodeCount} / ${props.entry.totalEpisodeCount}`
 })
-
 </script>
 
 <template>
-  <RouterLink
-    :to="`/title/${entry.mediaType}/${entry.tmdbId}`"
-    :aria-label="`View details for ${entry.title}`"
-    class="group grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-black dark:hover:bg-gray-800/70 dark:focus-visible:outline-gray-300 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,auto)_auto]"
-  >
-    <div class="min-w-0">
-      <h3 class="truncate font-medium leading-5 text-gray-950 group-hover:underline dark:text-gray-100">
-        {{ entry.title }}
-      </h3>
-    </div>
-
-    <p
-      v-if="progressLabel"
-      class="col-span-2 row-start-2 text-sm leading-5 tabular-nums text-gray-600 dark:text-gray-400 sm:col-span-1 sm:row-start-auto sm:text-right"
-    >
-      {{ progressLabel }}
-    </p>
-    <span v-else class="hidden sm:block" aria-hidden="true" />
-
-    <span class="text-sm text-gray-400 transition-colors group-hover:text-gray-800 dark:text-gray-500 dark:group-hover:text-gray-200" aria-hidden="true">
-      →
-    </span>
+  <RouterLink :to="`/title/${entry.mediaType}/${entry.tmdbId}`" :aria-label="`View details for ${entry.title}`" class="group grid h-[30px] grid-cols-[2rem_minmax(0,1fr)_minmax(5rem,auto)_minmax(4.5rem,auto)] items-center gap-x-2 px-3 text-sm transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-black dark:hover:bg-gray-800/70 dark:focus-visible:outline-gray-300 sm:px-4">
+    <span class="tabular-nums text-gray-400 dark:text-gray-500">{{ index + 1 }}.</span>
+    <div class="min-w-0"><h3 class="truncate font-medium leading-4 text-gray-950 group-hover:underline dark:text-gray-100">{{ entry.title }}</h3></div>
+    <p class="tabular-nums text-gray-600 dark:text-gray-400">{{ progressLabel }}</p>
+    <span class="text-gray-500 dark:text-gray-400">{{ entry.mediaType === 'movie' ? 'Movie' : 'Series' }}</span>
   </RouterLink>
 </template>
