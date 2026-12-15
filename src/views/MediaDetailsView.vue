@@ -410,7 +410,7 @@ watch(() => [route.params.type, route.params.id], loadMedia, {
         </div>
 
         <div
-          class="grid min-w-0 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-x-8"
+          class="grid min-w-0 items-start gap-6 lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-x-8"
         >
           <section
             aria-labelledby="information-heading"
@@ -447,16 +447,23 @@ watch(() => [route.params.type, route.params.id], loadMedia, {
               </div>
               <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 pt-2">
                 <dt class="text-gray-500 dark:text-gray-400">Genres</dt>
-                <dd class="wrap-anywhere">
-                  {{ media.genres.map((genre) => genre.name).join(', ') || 'Unknown' }}
+                <dd v-if="media.genres.length" class="flex flex-wrap gap-x-1 gap-y-0.5">
+                  <span
+                    v-for="(genre, index) in media.genres"
+                    :key="genre.id"
+                    class="whitespace-nowrap"
+                  >
+                    {{ genre.name }}{{ index < media.genres.length - 1 ? ',' : '' }}
+                  </span>
                 </dd>
+                <dd v-else>Unknown</dd>
               </div>
             </dl>
           </section>
 
           <div
             v-if="tmdbRating !== null || media.productionCompanies.length"
-            class="grid min-w-0 gap-6"
+            class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6"
           >
             <section v-if="tmdbRating !== null" aria-labelledby="tmdb-rating-heading">
               <h2 id="tmdb-rating-heading" class="text-xl font-semibold text-gray-950 dark:text-gray-100">

@@ -20,11 +20,15 @@ const failedLogos = reactive(new Set<number>())
       Production Companies
     </h2>
 
-    <ul class="mt-3 flex flex-wrap gap-2">
+    <ul
+      aria-labelledby="production-companies-heading"
+      tabindex="0"
+      class="mt-3 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain rounded-sm pb-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900 dark:focus-visible:outline-gray-300"
+    >
       <li
         v-for="company in companies"
         :key="company.id"
-        class="flex min-h-13 max-w-full items-center rounded-lg border px-3 py-2"
+        class="flex min-h-18 max-w-[min(14rem,100%)] shrink-0 items-center rounded-lg border px-3 py-2"
         :class="
           company.logoPath && !failedLogos.has(company.id)
             ? 'border-gray-200 bg-white dark:border-gray-700'
@@ -35,7 +39,7 @@ const failedLogos = reactive(new Set<number>())
           v-if="company.logoPath && !failedLogos.has(company.id)"
           :src="`${LOGO_BASE_URL}${company.logoPath}`"
           :alt="company.name"
-          class="h-8 w-20 object-contain"
+          class="h-14 w-36 object-contain"
           @error="failedLogos.add(company.id)"
         />
         <span v-else class="text-sm wrap-anywhere text-gray-700 dark:text-gray-300">
