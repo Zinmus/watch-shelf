@@ -1,30 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import MediaCard from '@/components/MediaCard.vue'
 import { getLibraryEntries } from '@/data/library'
-import {
-  readDiscoverSession,
-  writeDiscoverSession,
-  type DiscoverTab,
-} from '@/domain/discoverSession'
-
-import {
-  getGenres,
-  getMovies,
-  getTrending,
-  getTvShows,
-  searchMovies,
-  searchTvShows,
-} from '@/api/tmdb'
+import { readDiscoverFilters, writeDiscoverFilters } from '@/domain/discoverSession'
+import { getGenres, getMovies, getTrending, getTvShows } from '@/api/tmdb'
 
 import type { LibraryStatus } from '@/types/library'
 import type { DiscoverFilters, DiscoverSort, Genre, MediaItem, MediaType } from '@/types/media'
 
-const savedState = readDiscoverSession()
-
-const activeType = ref<DiscoverTab>(savedState?.activeType ?? 'trending')
-const filterType = ref<MediaType | null>(savedState?.filterType ?? null)
+const props = defineProps<{ heading: string; mediaType?: MediaType }>()
+const savedFilters: DiscoverFilters = props.mediaType
+  ? readDiscoverFilters(props.mediaType)
+  : { sortBy: 'popularity' }
 
 const items = ref<MediaItem[]>([])
 const genres = ref<Genre[]>([])
@@ -36,26 +24,16 @@ const hasMore = ref(true)
 const loading = ref(false)
 const error = ref<string | null>(null)
 
-const searchInput = ref(savedState?.searchInput ?? '')
-const searchQuery = ref(savedState?.searchQuery ?? '')
-
 const filtersOpen = ref(false)
 const filtersPanel = ref<HTMLElement | null>(null)
 const filtersButton = ref<HTMLButtonElement | null>(null)
 
-const filterGenreId = ref<number | ''>(savedState?.genreId ?? '')
-const filterYear = ref<number | ''>(savedState?.year ?? '')
-const filterSort = ref<DiscoverSort>(savedState?.sortBy ?? 'popularity')
-
-const appliedFilters = ref<DiscoverFilters>({
-  sortBy: savedState?.sortBy ?? 'popularity',
-  genreId: savedState?.genreId ?? undefined,
-  year: savedState?.year ?? undefined,
-})
+const filterGenreId = ref<number | ''>(savedFilters.genreId ?? '')
+const filterYear = ref<number | ''>(savedFilters.year ?? '')
+const filterSort = ref<DiscoverSort>(savedFilters.sortBy)
+const appliedFilters = ref(savedFilters)
 
 const loadMoreTrigger = ref<HTMLElement | null>(null)
-
-const showScrollTop = ref(false)
 
 const activeFilterCount = computed(() => {
   let count = 0
@@ -67,29 +45,12 @@ const activeFilterCount = computed(() => {
   return count
 })
 
-let observer: IntersectionObserver | null = null
-
-/*
- * Used to ignore responses from an older request
- * after the user changes type/search/filters.
- */
+// Ignore page responses from before a filter change or unmount.
 let requestVersion = 0
 
-watch(
-  [activeType, filterType, appliedFilters, searchQuery, searchInput],
-  () => {
-    writeDiscoverSession({
-      activeType: activeType.value,
-      filterType: filterType.value,
-      genreId: appliedFilters.value.genreId ?? null,
-      year: appliedFilters.value.year ?? null,
-      sortBy: appliedFilters.value.sortBy,
-      searchQuery: searchQuery.value,
-      searchInput: searchInput.value,
-    })
-  },
-  { deep: true, flush: 'sync' },
-)
+watch(appliedFilters, (filters) => {
+  if (props.mediaType) writeDiscoverFilters(props.mediaType, filters)
+}, { flush: 'sync' })
 
 async function loadMedia() {
   if (loading.value || !hasMore.value) {
@@ -98,30 +59,19 @@ async function loadMedia() {
 
   const version = requestVersion
   const page = currentPage.value
-  const type = activeType.value
-  const query = searchQuery.value
-  const filters = {
-    ...appliedFilters.value,
-  }
+  const type = props.mediaType
+  const filters = appliedFilters.value
 
   try {
     loading.value = true
     error.value = null
 
-    let data
+    const data = await (type === 'movie'
+      ? getMovies(page, filters)
+      : type === 'tv'
+        ? getTvShows(page, filters)
+        : getTrending(page))
 
-    if (type === 'trending') {
-      data = await getTrending(page)
-    } else if (query) {
-      data = type === 'movie' ? await searchMovies(query, page) : await searchTvShows(query, page)
-    } else {
-      data = type === 'movie' ? await getMovies(page, filters) : await getTvShows(page, filters)
-    }
-
-    /*
-     * The user changed the current view while
-     * this request was running.
-     */
     if (version !== requestVersion) {
       return
     }
@@ -163,12 +113,12 @@ async function resetAndLoad() {
 }
 
 async function loadGenres() {
-  if (activeType.value === 'trending') {
+  if (!props.mediaType) {
     return
   }
 
   try {
-    genres.value = await getGenres(activeType.value)
+    genres.value = await getGenres(props.mediaType)
   } catch (err) {
     console.error('Failed to load genres:', err)
 
@@ -187,66 +137,7 @@ async function loadLibraryStatuses() {
   }
 }
 
-async function selectType(type: DiscoverTab) {
-  if (activeType.value === type) {
-    return
-  }
-
-  activeType.value = type
-  filtersOpen.value = false
-
-  if (type !== 'trending') {
-    /*
-     * Movie and TV genre IDs are separate lists. A trip through Trending
-     * retains the genre for the catalog it came from, while changing
-     * catalogs clears an incompatible genre.
-     */
-    if (filterType.value !== null && filterType.value !== type) {
-      filterGenreId.value = ''
-      appliedFilters.value = {
-        ...appliedFilters.value,
-        genreId: undefined,
-      }
-    }
-
-    filterType.value = type
-    await loadGenres()
-  }
-  await resetAndLoad()
-}
-
-async function submitSearch() {
-  const query = searchInput.value.trim()
-
-  if (query === searchQuery.value) {
-    return
-  }
-
-  searchQuery.value = query
-
-  await resetAndLoad()
-}
-
-function toggleFilters() {
-  filtersOpen.value = !filtersOpen.value
-}
-
-async function clearSearch() {
-  if (!searchQuery.value && !searchInput.value) {
-    return
-  }
-
-  searchInput.value = ''
-  searchQuery.value = ''
-
-  await resetAndLoad()
-}
-
 async function applyFilters() {
-  if (searchQuery.value) {
-    return
-  }
-
   appliedFilters.value = {
     sortBy: filterSort.value,
 
@@ -271,37 +162,16 @@ async function resetFilters() {
   await resetAndLoad()
 }
 
-function setupObserver() {
-  if (!loadMoreTrigger.value) {
-    return
-  }
+watch(loadMoreTrigger, (trigger, _previous, onCleanup) => {
+  if (!trigger) return
 
-  observer = new IntersectionObserver(
-    (entries) => {
-      const entry = entries[0]
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry?.isIntersecting) void loadMedia()
+  }, { rootMargin: '300px' })
 
-      if (entry?.isIntersecting) {
-        loadMedia()
-      }
-    },
-    {
-      rootMargin: '300px',
-    },
-  )
-
-  observer.observe(loadMoreTrigger.value)
-}
-
-function handleScroll() {
-  showScrollTop.value = window.scrollY > 600
-}
-
-function scrollToTop() {
-  window.scrollTo({
-    top: 0,
-    behavior: 'smooth',
-  })
-}
+  observer.observe(trigger)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
 function handleDocumentPointerDown(event: PointerEvent) {
   const target = event.target as Node
@@ -324,23 +194,18 @@ function handleKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(async () => {
-  window.addEventListener('scroll', handleScroll)
+onMounted(() => {
   document.addEventListener('pointerdown', handleDocumentPointerDown)
   document.addEventListener('keydown', handleKeydown)
 
-  await Promise.all([loadGenres(), loadMedia(), loadLibraryStatuses()])
-  await nextTick()
-
-  setupObserver()
+  void loadGenres()
+  void loadMedia()
+  void loadLibraryStatuses()
 })
 
 onBeforeUnmount(() => {
   requestVersion++
 
-  observer?.disconnect()
-
-  window.removeEventListener('scroll', handleScroll)
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
   document.removeEventListener('keydown', handleKeydown)
 })
@@ -348,95 +213,10 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="mx-auto max-w-7xl px-4 py-8">
-    <h1 class="mb-6 text-3xl font-bold text-gray-950 dark:text-white">Discover</h1>
+    <div class="mb-6 flex items-center justify-between gap-3">
+      <h1 class="text-3xl font-bold text-gray-950 dark:text-white">{{ heading }}</h1>
 
-    <!-- Discover toolbar -->
-
-    <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex gap-2">
-        <button
-          type="button"
-          class="rounded-lg px-4 py-2"
-          :class="activeType === 'trending' ? 'bg-gray-950 text-white dark:bg-gray-100 dark:text-gray-950' : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'"
-          @click="selectType('trending')"
-        >
-          Trending
-        </button>
-
-        <button
-          type="button"
-          class="rounded-lg px-4 py-2"
-          :class="activeType === 'movie' ? 'bg-gray-950 text-white dark:bg-gray-100 dark:text-gray-950' : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'"
-          @click="selectType('movie')"
-        >
-          Movies
-        </button>
-
-        <button
-          type="button"
-          class="rounded-lg px-4 py-2"
-          :class="activeType === 'tv' ? 'bg-gray-950 text-white dark:bg-gray-100 dark:text-gray-950' : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'"
-          @click="selectType('tv')"
-        >
-          Series
-        </button>
-      </div>
-
-      <div v-if="activeType !== 'trending'" class="relative flex flex-wrap items-center gap-2">
-        <form
-          class="flex flex-wrap items-center gap-2"
-          role="search"
-          @submit.prevent="submitSearch"
-        >
-          <div class="relative">
-            <input
-              v-model="searchInput"
-              type="search"
-              aria-label="Search movies or series"
-              placeholder="Search..."
-              class="h-10 w-48 appearance-none rounded-lg border border-gray-300 bg-white pr-10 pl-3 text-sm text-gray-950 outline-none placeholder:text-gray-400 focus:border-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-gray-400 sm:w-56"
-            />
-
-            <button
-              v-if="searchQuery"
-              type="button"
-              aria-label="Clear search"
-              class="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-1 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
-              @click="clearSearch"
-            >
-              <svg
-                aria-hidden="true"
-                class="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path d="m6 6 12 12M18 6 6 18" />
-              </svg>
-            </button>
-
-            <button
-              v-else
-              type="submit"
-              aria-label="Submit search"
-              class="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-1 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
-            >
-              <svg
-                aria-hidden="true"
-                class="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-4-4" />
-              </svg>
-            </button>
-          </div>
-        </form>
-
+      <div v-if="mediaType" class="relative">
         <button
           ref="filtersButton"
           type="button"
@@ -445,10 +225,9 @@ onBeforeUnmount(() => {
           "
           :aria-expanded="filtersOpen"
           aria-controls="discover-filters"
-          :disabled="Boolean(searchQuery)"
-          class="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
+          class="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
           :class="{ 'border-gray-900 text-gray-900 dark:border-gray-400 dark:text-white': filtersOpen || activeFilterCount }"
-          @click="toggleFilters"
+          @click="filtersOpen = !filtersOpen"
         >
           <svg
             aria-hidden="true"
@@ -523,13 +302,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p v-if="searchQuery && activeType !== 'trending'" class="mb-5 text-sm text-gray-500 dark:text-gray-400">
-      Results for
-      <strong class="text-gray-800 dark:text-gray-200"> "{{ searchQuery }}" </strong>
-
-      — clear the search to use Discover filters.
-    </p>
-
     <!-- Results -->
 
     <p v-if="error && items.length === 0" class="text-red-600 dark:text-red-400">
@@ -551,7 +323,7 @@ onBeforeUnmount(() => {
 
     <!-- Infinite scroll trigger -->
 
-    <div ref="loadMoreTrigger" class="h-1" />
+    <div v-if="!loading && !error && hasMore" ref="loadMoreTrigger" class="h-1" />
 
     <p v-if="loading" class="py-6 text-center text-gray-500 dark:text-gray-400">Loading...</p>
 
@@ -562,17 +334,5 @@ onBeforeUnmount(() => {
     <p v-else-if="!hasMore && items.length > 0" class="py-6 text-center text-gray-500 dark:text-gray-400">
       No more results.
     </p>
-
-    <!-- Scroll to top -->
-
-    <button
-      v-if="showScrollTop"
-      type="button"
-      aria-label="Scroll to top"
-      class="fixed right-6 bottom-6 flex h-11 w-11 items-center justify-center rounded-full bg-gray-950 text-xl text-white shadow-lg transition hover:scale-105 dark:bg-gray-100 dark:text-gray-950 dark:shadow-black/30"
-      @click="scrollToTop"
-    >
-      ↑
-    </button>
   </main>
 </template>

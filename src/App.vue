@@ -1,43 +1,16 @@
 <script setup lang="ts">
-import ThemeToggle from '@/components/ThemeToggle.vue'
+import AppHeader from '@/components/AppHeader.vue'
+import ScrollToTop from '@/components/ScrollToTop.vue'
 </script>
 
 <template>
   <div class="flex min-h-screen flex-col">
-    <header class="border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-      <nav
-        class="mx-auto flex max-w-7xl items-center gap-6 px-4 py-4"
-        aria-label="Main navigation"
-      >
-        <RouterLink to="/" class="text-lg font-bold text-gray-950 dark:text-white">
-          Watch Shelf
-        </RouterLink>
-
-        <div class="flex gap-4 text-sm font-medium">
-          <RouterLink
-            to="/"
-            class="text-gray-600 hover:text-black dark:text-gray-400 dark:hover:text-white"
-            active-class="text-black dark:text-white"
-            exact-active-class="text-black dark:text-white"
-          >
-            Discover
-          </RouterLink>
-
-          <RouterLink
-            to="/library"
-            class="text-gray-600 hover:text-black dark:text-gray-400 dark:hover:text-white"
-            active-class="text-black dark:text-white"
-          >
-            Library
-          </RouterLink>
-        </div>
-
-        <ThemeToggle />
-      </nav>
-    </header>
+    <AppHeader />
 
     <div class="flex-1">
-      <RouterView />
+      <RouterView v-slot="{ Component, route }">
+        <component :is="Component" :key="route.name" />
+      </RouterView>
     </div>
 
     <footer class="border-t border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
@@ -71,5 +44,7 @@ import ThemeToggle from '@/components/ThemeToggle.vue'
         </p>
       </section>
     </footer>
+
+    <ScrollToTop />
   </div>
 </template>

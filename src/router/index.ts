@@ -17,9 +17,24 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      name: 'discover',
+      name: 'home',
       component: DiscoverView,
+      props: { heading: 'Trending' },
       meta: { title: DEFAULT_DOCUMENT_TITLE },
+    },
+    {
+      path: '/movies',
+      name: 'movies',
+      component: DiscoverView,
+      props: { heading: 'Movies', mediaType: 'movie' },
+      meta: { title: 'Movies' },
+    },
+    {
+      path: '/series',
+      name: 'series',
+      component: DiscoverView,
+      props: { heading: 'Series', mediaType: 'tv' },
+      meta: { title: 'Series' },
     },
     {
       path: '/library',

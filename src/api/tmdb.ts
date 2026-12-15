@@ -39,7 +39,7 @@ interface TvShowResponse {
   first_air_date: string
 }
 
-type TrendingResponse =
+type MixedMediaResponse =
   | (MovieResponse & { media_type: 'movie' })
   | (TvShowResponse & { media_type: 'tv' })
   | { media_type: 'person' }
@@ -70,6 +70,7 @@ interface TvSeasonSummaryResponse {
 async function request<T>(
   endpoint: string,
   params: Record<string, string | number> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const url = new URL(`${BASE_URL}${endpoint}`, window.location.origin)
 
@@ -78,6 +79,7 @@ async function request<T>(
   })
 
   const response = await fetch(url, {
+    signal,
     headers: {
       Accept: 'application/json',
     },
@@ -190,12 +192,8 @@ export async function getTvShows(
   }
 }
 
-export async function getTrending(page = 1): Promise<PaginatedResponse<MediaItem>> {
-  const data = await request<PaginatedResponse<TrendingResponse>>('/trending', {
-    page,
-  })
-
-  const results = data.results.flatMap((item) => {
+function normalizeMixedMedia(items: MixedMediaResponse[]): MediaItem[] {
+  return items.flatMap((item) => {
     if (item.media_type === 'movie') {
       return [normalizeMovie(item)]
     }
@@ -207,39 +205,20 @@ export async function getTrending(page = 1): Promise<PaginatedResponse<MediaItem
     return []
   })
 
+}
+
+export async function getTrending(page = 1): Promise<PaginatedResponse<MediaItem>> {
+  const data = await request<PaginatedResponse<MixedMediaResponse>>('/trending', { page })
+
   return {
     ...data,
-    results,
+    results: normalizeMixedMedia(data.results),
   }
 }
 
-export async function searchMovies(query: string, page = 1): Promise<PaginatedResponse<MediaItem>> {
-  const data = await request<PaginatedResponse<MovieResponse>>('/search', {
-    type: 'movie',
-    query,
-    page,
-  })
-
-  return {
-    ...data,
-    results: data.results.map(normalizeMovie),
-  }
-}
-
-export async function searchTvShows(
-  query: string,
-  page = 1,
-): Promise<PaginatedResponse<MediaItem>> {
-  const data = await request<PaginatedResponse<TvShowResponse>>('/search', {
-    type: 'tv',
-    query,
-    page,
-  })
-
-  return {
-    ...data,
-    results: data.results.map(normalizeTvShow),
-  }
+export async function searchMedia(query: string, signal: AbortSignal): Promise<MediaItem[]> {
+  const data = await request<PaginatedResponse<MixedMediaResponse>>('/search', { query }, signal)
+  return normalizeMixedMedia(data.results).slice(0, 10)
 }
 
 export async function getMovie(id: number): Promise<MovieDetails> {

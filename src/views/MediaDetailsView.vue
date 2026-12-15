@@ -108,7 +108,7 @@ function goBack() {
     return
   }
 
-  void router.replace({ name: 'discover' })
+  void router.replace({ name: 'home' })
 }
 
 function getEntryStatus(): StatusSelection {

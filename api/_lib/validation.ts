@@ -93,8 +93,8 @@ export function parseYear(searchParams: URLSearchParams): number | undefined {
 export function parseSearchQuery(searchParams: URLSearchParams): string {
   const query = searchParams.get('query')?.trim() ?? ''
 
-  if (query.length === 0 || query.length > 100) {
-    invalidQuery('The query parameter must contain from 1 to 100 characters.')
+  if (query.length < 2 || query.length > 100) {
+    invalidQuery('The query parameter must contain from 2 to 100 characters.')
   }
 
   return query
