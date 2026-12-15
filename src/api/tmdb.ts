@@ -44,18 +44,24 @@ type MixedMediaResponse =
   | (TvShowResponse & { media_type: 'tv' })
   | { media_type: 'person' }
 
-interface MovieDetailsResponse extends MovieResponse {
+interface DetailsResponse {
   backdrop_path: string | null
 
   status: string
   genres: Genre[]
+  vote_average?: number | null
+  vote_count?: number | null
+  production_companies?: Array<{
+    id: number
+    name: string
+    logo_path: string | null
+  }> | null
 }
 
-interface TvShowDetailsResponse extends TvShowResponse {
-  backdrop_path: string | null
+type MovieDetailsResponse = MovieResponse & DetailsResponse
 
-  status: string
-  genres: Genre[]
+interface TvShowDetailsResponse extends TvShowResponse, DetailsResponse {
+  number_of_episodes?: number | null
   seasons: TvSeasonSummaryResponse[]
 }
 
@@ -115,6 +121,21 @@ function normalizeTvShow(show: TvShowResponse): MediaItem {
 
     posterPath: show.poster_path,
     date: show.first_air_date,
+  }
+}
+
+function normalizeDetails(details: DetailsResponse) {
+  return {
+    backdropPath: details.backdrop_path,
+    status: details.status,
+    genres: details.genres,
+    voteAverage: details.vote_average ?? null,
+    voteCount: details.vote_count ?? 0,
+    productionCompanies: (details.production_companies ?? []).map((company) => ({
+      id: company.id,
+      name: company.name,
+      logoPath: company.logo_path,
+    })),
   }
 }
 
@@ -229,11 +250,8 @@ export async function getMovie(id: number): Promise<MovieDetails> {
 
   return {
     ...normalizeMovie(movie),
+    ...normalizeDetails(movie),
     mediaType: 'movie',
-
-    backdropPath: movie.backdrop_path,
-    status: movie.status,
-    genres: movie.genres,
   }
 }
 
@@ -245,11 +263,9 @@ export async function getTvShow(id: number): Promise<TvShowDetails> {
 
   return {
     ...normalizeTvShow(show),
+    ...normalizeDetails(show),
     mediaType: 'tv',
-
-    backdropPath: show.backdrop_path,
-    status: show.status,
-    genres: show.genres,
+    numberOfEpisodes: show.number_of_episodes ?? null,
     seasons: show.seasons.map(normalizeTvSeasonSummary),
   }
 }

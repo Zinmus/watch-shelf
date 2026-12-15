@@ -9,6 +9,12 @@ export interface Genre {
   name: string
 }
 
+export interface ProductionCompany {
+  id: number
+  name: string
+  logoPath: string | null
+}
+
 export interface DiscoverFilters {
   genreId?: number
   year?: number
@@ -31,6 +37,9 @@ interface MediaDetailsBase extends MediaItem {
 
   status: string
   genres: Genre[]
+  voteAverage: number | null
+  voteCount: number
+  productionCompanies: ProductionCompany[]
 }
 
 export interface MovieDetails extends MediaDetailsBase {
@@ -39,6 +48,7 @@ export interface MovieDetails extends MediaDetailsBase {
 
 export interface TvShowDetails extends MediaDetailsBase {
   mediaType: 'tv'
+  numberOfEpisodes: number | null
   seasons: TvSeasonSummary[]
 }
 

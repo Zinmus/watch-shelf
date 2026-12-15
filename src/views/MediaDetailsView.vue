@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import LibraryStatusControl from '@/components/LibraryStatusControl.vue'
+import ProductionCompanies from '@/components/ProductionCompanies.vue'
 import ReleaseStatusBadge from '@/components/ReleaseStatusBadge.vue'
 import TvProgressControl from '@/components/TvProgressControl.vue'
 import TvSeasonProgressList from '@/components/TvSeasonProgressList.vue'
@@ -48,6 +49,12 @@ const totalMainEpisodeCount = computed(() =>
     : null,
 )
 
+const episodeTotal = computed(() =>
+  media.value?.mediaType === 'tv'
+    ? (normalizeTotalEpisodeCount(media.value.numberOfEpisodes) ?? totalMainEpisodeCount.value)
+    : null,
+)
+
 const libraryEpisodeTotal = computed(() =>
   libraryEntry.value?.mediaType === 'tv'
     ? libraryEntry.value.totalEpisodeCount
@@ -67,6 +74,24 @@ const seasonProgress = computed(() =>
 const releaseStatus = computed(() =>
   media.value ? normalizeReleaseStatus(media.value.mediaType, media.value.status) : null,
 )
+
+const tmdbRating = computed(() => {
+  const rating = media.value?.voteAverage
+  const voteCount = media.value?.voteCount
+  if (
+    rating == null ||
+    !Number.isFinite(rating) ||
+    rating < 0 ||
+    rating > 10 ||
+    voteCount == null ||
+    !Number.isFinite(voteCount) ||
+    voteCount <= 0
+  ) {
+    return null
+  }
+
+  return rating.toFixed(1)
+})
 
 const showTvProgress = computed(
   () => media.value?.mediaType === 'tv' && libraryEntry.value?.mediaType === 'tv',
@@ -314,9 +339,23 @@ watch(() => [route.params.type, route.params.id], loadMedia, {
       {{ error }}
     </p>
 
-    <template v-else-if="media">
+    <div v-else-if="media" class="mx-auto max-w-5xl px-4 py-6 sm:py-8">
+      <header class="mb-6 lg:mb-8">
+        <button
+          type="button"
+          class="mb-4 inline-block cursor-pointer text-sm text-gray-500 hover:text-black dark:text-gray-400 dark:hover:text-white"
+          @click="goBack"
+        >
+          &larr; Back
+        </button>
+
+        <h1 class="text-3xl font-bold wrap-anywhere text-gray-950 dark:text-white sm:text-4xl">
+          {{ media.title }}
+        </h1>
+      </header>
+
       <div
-        class="mx-auto grid max-w-5xl items-start gap-6 px-4 py-6 sm:grid-cols-[200px_minmax(0,1fr)] sm:py-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8"
+        class="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8"
       >
         <div class="w-full max-w-[220px]">
           <img
@@ -370,44 +409,84 @@ watch(() => [route.params.type, route.params.id], loadMedia, {
           </section>
         </div>
 
-        <div class="min-w-0">
-          <button
-            type="button"
-            class="mb-4 inline-block cursor-pointer text-sm text-gray-500 hover:text-black dark:text-gray-400 dark:hover:text-white"
-            @click="goBack"
+        <div
+          class="grid min-w-0 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-x-8"
+        >
+          <section
+            aria-labelledby="information-heading"
+            class="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-900"
           >
-            &larr; Back
-          </button>
-
-          <h1 class="text-3xl font-bold text-gray-950 dark:text-white sm:text-4xl">
-            {{ media.title }}
-          </h1>
-
-          <div class="mt-3 flex flex-wrap gap-3 text-sm text-gray-500 dark:text-gray-400">
-            <span>{{ getYear(media.date) }}</span>
-            <span>{{ media.mediaType === 'movie' ? 'Movie' : 'Series' }}</span>
-            <ReleaseStatusBadge v-if="releaseStatus" :status="releaseStatus" />
-          </div>
-
-          <div class="mt-4 flex flex-wrap gap-2">
-            <span
-              v-for="genre in media.genres"
-              :key="genre.id"
-              class="rounded-full bg-gray-100 px-3 py-1 text-sm text-gray-800 dark:bg-gray-800 dark:text-gray-300"
+            <h2
+              id="information-heading"
+              class="text-xl font-semibold text-gray-950 dark:text-gray-100"
             >
-              {{ genre.name }}
-            </span>
+              Information
+            </h2>
+
+            <dl
+              class="mt-2 divide-y divide-gray-200 text-sm text-gray-800 dark:divide-gray-800 dark:text-gray-200"
+            >
+              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">Type</dt>
+                <dd>{{ media.mediaType === 'movie' ? 'Movie' : 'Series' }}</dd>
+              </div>
+              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">Year</dt>
+                <dd>{{ getYear(media.date) }}</dd>
+              </div>
+              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">Status</dt>
+                <dd class="wrap-anywhere">
+                  <ReleaseStatusBadge v-if="releaseStatus" :status="releaseStatus" />
+                  <template v-else>{{ media.status || 'Unknown' }}</template>
+                </dd>
+              </div>
+              <div v-if="episodeTotal !== null" class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">Episodes</dt>
+                <dd>{{ episodeTotal }}</dd>
+              </div>
+              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 pt-2">
+                <dt class="text-gray-500 dark:text-gray-400">Genres</dt>
+                <dd class="wrap-anywhere">
+                  {{ media.genres.map((genre) => genre.name).join(', ') || 'Unknown' }}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <div
+            v-if="tmdbRating !== null || media.productionCompanies.length"
+            class="grid min-w-0 gap-6"
+          >
+            <section v-if="tmdbRating !== null" aria-labelledby="tmdb-rating-heading">
+              <h2 id="tmdb-rating-heading" class="text-xl font-semibold text-gray-950 dark:text-gray-100">
+                TMDB Rating
+              </h2>
+              <p class="mt-2 text-sm text-gray-500 tabular-nums dark:text-gray-400">
+                <span class="text-3xl font-semibold text-gray-950 dark:text-gray-100">
+                  {{ tmdbRating }}
+                </span>
+                / 10
+              </p>
+            </section>
+
+            <ProductionCompanies
+              v-if="media.productionCompanies.length"
+              :companies="media.productionCompanies"
+            />
           </div>
 
-          <section class="mt-6">
-            <h2 class="text-xl font-semibold text-gray-950 dark:text-gray-100">Overview</h2>
+          <section aria-labelledby="overview-heading" class="lg:col-span-2">
+            <h2 id="overview-heading" class="text-xl font-semibold text-gray-950 dark:text-gray-100">
+              Overview
+            </h2>
 
-            <p class="mt-3 max-w-3xl leading-7 text-gray-700 dark:text-gray-300">
-              {{ media.overview || 'No overview available.' }}
+            <p class="mt-3 leading-7 wrap-anywhere text-gray-700 dark:text-gray-300">
+              {{ media.overview?.trim() || 'No overview available.' }}
             </p>
           </section>
         </div>
       </div>
-    </template>
+    </div>
   </main>
 </template>
