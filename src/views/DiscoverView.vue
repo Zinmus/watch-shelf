@@ -15,7 +15,7 @@ const savedFilters: DiscoverFilters = props.mediaType
 
 const items = ref<MediaItem[]>([])
 const genres = ref<Genre[]>([])
-const { entries: libraryEntries } = useLibraryEntries()
+const { entries: libraryEntries, error: libraryError, refresh: refreshLibrary } = useLibraryEntries()
 const libraryStatuses = computed(() => new Map(libraryEntries.value.map((entry) => [entry.key, entry.status])))
 
 const currentPage = ref(1)
@@ -291,6 +291,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Results -->
+
+    <div v-if="libraryError" class="mb-4 space-y-1 text-sm">
+      <p role="alert" class="text-red-600 dark:text-red-400">Failed to load your library statuses.</p>
+      <button type="button" class="font-medium underline" @click="refreshLibrary">Try again</button>
+    </div>
 
     <p v-if="error && items.length === 0" class="text-red-600 dark:text-red-400">
       {{ error }}

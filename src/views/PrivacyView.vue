@@ -37,9 +37,8 @@
           sync your library and progress when you sign in on another device.
         </p>
         <p>
-          When you open your library, WatchShelf checks this browser for an older library saved in
-          IndexedDB. It copies missing titles to your account only when you choose Import local
-          library. Your existing cloud entries and the copy in your browser are kept.
+          WatchShelf reads and updates your library in Supabase. An older copy in this browser's
+          IndexedDB remains on your device as a backup.
         </p>
       </section>
 

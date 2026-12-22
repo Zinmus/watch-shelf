@@ -10,7 +10,6 @@ WatchShelf is a personal movie and TV tracking application built with Vue. It co
 
 - Browse weekly trending titles, dedicated Movies and Series catalogs, and title pages as a guest.
 - Sign in with Google to sync your library. Your first sign-in creates a WatchShelf account.
-- Import a previous local library from the same browser and site.
 - Search TMDB separately for movies and TV series.
 - Filter catalog results by genre and year, then sort by popularity, rating, or release date.
 - Continue browsing through infinite scrolling while stale requests are safely ignored when the active view changes.
@@ -32,7 +31,6 @@ WatchShelf is a personal movie and TV tracking application built with Vue. It co
 - Vue Router
 - Tailwind CSS
 - Supabase Auth and Postgres for accounts and libraries
-- IndexedDB for reading legacy libraries during import
 - `sessionStorage` for Discover state and `localStorage` for theme preference
 - TMDB API for catalog, search, genre, and title data
 - Vercel Functions for the server-side TMDB integration
@@ -42,9 +40,9 @@ WatchShelf is a personal movie and TV tracking application built with Vue. It co
 
 ### Account library
 
-Supabase Postgres stores library entries with their status, TV progress, and timestamps. Row Level Security limits each account to its own entries. WatchShelf reloads the relevant library data when you open Library, Title Details, or a catalog view and when you return to its browser tab.
+Supabase Postgres is the sole source of library entries, including status, TV progress, and timestamps. Row Level Security limits each account to its own entries. WatchShelf reloads the relevant library data when you open Library, Title Details, or a catalog view and when you return to its browser tab.
 
-If a previous WatchShelf library exists in IndexedDB for the same browser profile and site origin, Library offers a manual import. Import adds missing titles and leaves existing cloud entries and the IndexedDB backup intact. You can run it again after an interrupted attempt.
+A legacy IndexedDB copy remains in its original browser profile and site origin as a backup.
 
 ### TMDB proxy
 
@@ -156,11 +154,12 @@ Add the three variables in Vercel Project Settings ? Environment Variables for P
 - Sign out, then start sign-in from **Add to Library** on a title page. Sign in with the same Google account and confirm the return to that title. Save the title with a separate click.
 - Sign in to the same account in two browser profiles. In the first browser, save a title, change its status, update series progress, and remove it. After each action, revisit Library or Title Details in the second browser or switch away from that tab and back. Check the catalog badges after returning to Discover.
 - Sign in as a different account and confirm that the first account's titles are absent. Sign out and check that Title Details and catalog badges clear and that Library prompts for sign-in.
-- Use a browser profile with legacy IndexedDB data on the same origin. Import after signing in, compare status, progress and timestamps, and run import again to confirm duplicates are skipped. Verify that a title already in the cloud keeps its cloud state and that the local copy is still readable.
+- Use a browser profile with legacy IndexedDB data on the same origin. After signing in, confirm Library shows the Supabase entries, the import section is absent, and the backup is still readable in browser developer tools.
+- While signed in, block requests to the Supabase library endpoint and reload Library. Verify that it shows a load error. Unblock requests and select **Try again** to reload the library.
 
 ## Project Decisions
 
-- **Cloud persistence:** Supabase Postgres stores account libraries. The app reads IndexedDB only for explicit legacy imports.
+- **Cloud persistence:** Supabase Postgres stores account libraries for Library, Title Details, and catalog badges.
 - **Separate status concepts:** Library statuses describe the user's relationship with a title; TMDB release badges describe its production or release state. Movies use Planned and Completed, while TV uses Planned, Watching, and Completed.
 - **Sequential TV progress:** One Library entry and one watched count per show support overall and derived season progress without a per-episode data model.
 - **Single media provider:** TMDB supplies discovery and media metadata. Postgres holds the account library and cached TV totals.

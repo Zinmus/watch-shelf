@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import LibraryImport from '@/components/LibraryImport.vue'
 import LibraryRow from '@/components/LibraryRow.vue'
 import { useLibraryEntries } from '@/composables/useLibraryEntries'
 import { useAuth } from '@/data/auth'
@@ -83,7 +82,6 @@ function resetMediaFilter() {
         Your saved movies, series, and viewing progress.
       </p>
     </header>
-    <LibraryImport :account="account" @imported="refresh" />
     <div class="grid items-start gap-6 md:grid-cols-[minmax(0,3fr)_minmax(14rem,1fr)]">
       <aside class="order-first space-y-4 md:order-last">
         <section

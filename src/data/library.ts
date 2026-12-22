@@ -17,8 +17,7 @@ interface LibraryRow {
 }
 
 type LibraryChanges = Pick<LibraryRow, 'status' | 'watched_episode_count' | 'total_episode_count'>
-type NewLibraryRow = Omit<LibraryRow, 'revision' | 'added_at' | 'updated_at'> &
-  Partial<Pick<LibraryRow, 'added_at' | 'updated_at'>>
+type NewLibraryRow = Omit<LibraryRow, 'revision' | 'added_at' | 'updated_at'>
 
 const columns =
   'tmdb_id,media_type,title,status,added_at,updated_at,watched_episode_count,total_episode_count,revision'
@@ -201,28 +200,4 @@ export async function removeLibraryEntry(account: LibraryAccount, type: MediaTyp
     .match(forTitle(account, type, id))
     .abortSignal(account.signal)
   if (error) throw error
-}
-
-export async function importLocalLibrary(account: LibraryAccount, entries: LibraryEntry[]) {
-  const result = { added: 0, skipped: 0, failed: 0 }
-  for (const entry of entries) {
-    if (account.signal.aborted) break
-    try {
-      const row = await insertAbsent(account, {
-        media_type: entry.mediaType,
-        tmdb_id: entry.tmdbId,
-        title: entry.title,
-        status: entry.status,
-        added_at: entry.addedAt,
-        updated_at: entry.updatedAt,
-        watched_episode_count: entry.mediaType === 'tv' ? entry.watchedEpisodeCount : null,
-        total_episode_count: entry.mediaType === 'tv' ? entry.totalEpisodeCount : null,
-      })
-      if (row) result.added++
-      else result.skipped++
-    } catch {
-      result.failed++
-    }
-  }
-  return result
 }
