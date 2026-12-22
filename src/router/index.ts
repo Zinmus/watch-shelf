@@ -51,6 +51,12 @@ const router = createRouter({
       meta: { title: 'Sign in' },
     },
     {
+      path: '/privacy',
+      name: 'privacy',
+      component: () => import('@/views/PrivacyView.vue'),
+      meta: { title: 'Privacy Policy | WatchShelf' },
+    },
+    {
       path: '/title/:type/:id',
       name: 'media-details',
       component: MediaDetailsView,
