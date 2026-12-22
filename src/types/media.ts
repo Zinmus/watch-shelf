@@ -30,6 +30,8 @@ export interface MediaItem {
 
   posterPath: string | null
   date: string
+  voteAverage: number | null
+  voteCount: number
 }
 
 interface MediaDetailsBase extends MediaItem {
@@ -37,8 +39,6 @@ interface MediaDetailsBase extends MediaItem {
 
   status: string
   genres: Genre[]
-  voteAverage: number | null
-  voteCount: number
   productionCompanies: ProductionCompany[]
 }
 

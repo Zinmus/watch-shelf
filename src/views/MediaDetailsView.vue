@@ -18,6 +18,7 @@ import {
   updateTvLibraryProgress,
 } from '@/data/library'
 import { normalizeReleaseStatus } from '@/domain/releaseStatus'
+import { formatTmdbRating } from '@/domain/tmdbRating'
 import { normalizeTotalEpisodeCount } from '@/domain/tvLibraryState'
 import {
   clampWatchedEpisodeCount,
@@ -78,23 +79,7 @@ const releaseStatus = computed(() =>
   media.value ? normalizeReleaseStatus(media.value.mediaType, media.value.status) : null,
 )
 
-const tmdbRating = computed(() => {
-  const rating = media.value?.voteAverage
-  const voteCount = media.value?.voteCount
-  if (
-    rating == null ||
-    !Number.isFinite(rating) ||
-    rating < 0 ||
-    rating > 10 ||
-    voteCount == null ||
-    !Number.isFinite(voteCount) ||
-    voteCount <= 0
-  ) {
-    return null
-  }
-
-  return rating.toFixed(1)
-})
+const tmdbRating = computed(() => formatTmdbRating(media.value?.voteAverage, media.value?.voteCount))
 
 const showTvProgress = computed(
   () => media.value?.mediaType === 'tv' && libraryEntry.value?.mediaType === 'tv',

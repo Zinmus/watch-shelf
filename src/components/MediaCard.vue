@@ -1,19 +1,21 @@
 <script setup lang="ts">
-import type { MediaType } from '@/types/media'
-import type { LibraryStatus } from '@/types/library'
+import { computed } from 'vue'
 
-interface MediaCardItem {
-  id: number
-  mediaType: MediaType
-  title: string
-  posterPath: string | null
-  date: string
-}
+import { formatTmdbRating } from '@/domain/tmdbRating'
+import type { LibraryStatus } from '@/types/library'
+import type { MediaItem } from '@/types/media'
+
+type MediaCardItem = Pick<
+  MediaItem,
+  'id' | 'mediaType' | 'title' | 'posterPath' | 'date' | 'voteAverage' | 'voteCount'
+>
 
 const props = defineProps<{
   media: MediaCardItem
   libraryStatus?: LibraryStatus
 }>()
+
+const tmdbRating = computed(() => formatTmdbRating(props.media.voteAverage, props.media.voteCount))
 
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500'
 
@@ -80,6 +82,14 @@ function getYear(date: string) {
             />
             <path v-else d="m5 12 4 4L19 6" />
           </svg>
+        </span>
+        <span
+          v-if="tmdbRating !== null"
+          role="img"
+          :aria-label="`TMDB rating: ${tmdbRating} out of 10`"
+          class="absolute right-2 bottom-2 rounded bg-black/75 px-1.5 py-0.5 text-xs font-semibold text-white tabular-nums"
+        >
+          <span aria-hidden="true">★ {{ tmdbRating }}</span>
         </span>
       </div>
 

@@ -21,7 +21,12 @@ interface GenreListResponse {
   genres: Genre[]
 }
 
-interface MovieResponse {
+interface RatingResponse {
+  vote_average?: number | null
+  vote_count?: number | null
+}
+
+interface MovieResponse extends RatingResponse {
   id: number
   title: string
   overview: string
@@ -30,7 +35,7 @@ interface MovieResponse {
   release_date: string
 }
 
-interface TvShowResponse {
+interface TvShowResponse extends RatingResponse {
   id: number
   name: string
   overview: string
@@ -49,8 +54,6 @@ interface DetailsResponse {
 
   status: string
   genres: Genre[]
-  vote_average?: number | null
-  vote_count?: number | null
   production_companies?: Array<{
     id: number
     name: string
@@ -108,6 +111,8 @@ function normalizeMovie(movie: MovieResponse): MediaItem {
 
     posterPath: movie.poster_path,
     date: movie.release_date,
+    voteAverage: movie.vote_average ?? null,
+    voteCount: movie.vote_count ?? 0,
   }
 }
 
@@ -121,6 +126,8 @@ function normalizeTvShow(show: TvShowResponse): MediaItem {
 
     posterPath: show.poster_path,
     date: show.first_air_date,
+    voteAverage: show.vote_average ?? null,
+    voteCount: show.vote_count ?? 0,
   }
 }
 
@@ -129,8 +136,6 @@ function normalizeDetails(details: DetailsResponse) {
     backdropPath: details.backdrop_path,
     status: details.status,
     genres: details.genres,
-    voteAverage: details.vote_average ?? null,
-    voteCount: details.vote_count ?? 0,
     productionCompanies: (details.production_companies ?? []).map((company) => ({
       id: company.id,
       name: company.name,
