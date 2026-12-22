@@ -55,7 +55,7 @@ async function signOut() {
         <button v-if="account && !authLoading" type="button" :class="linkClass" :disabled="signingOut" @click="signOut">
           {{ signingOut ? 'Signing out...' : 'Sign out' }}
         </button>
-        <RouterLink v-else-if="!authLoading" :to="{ name: 'sign-in' }" :class="linkClass">
+        <RouterLink v-else-if="!authLoading && $route.name !== 'sign-in'" :to="{ name: 'sign-in' }" :class="linkClass">
           Sign in
         </RouterLink>
       </div>

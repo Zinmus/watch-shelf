@@ -17,17 +17,13 @@
         <p>
           When you sign in with Google, Supabase Auth receives your Google account ID, email
           address, email verification status, and, when available, your name and profile picture
-          URL. Supabase stores these details with your sign-in record. WatchShelf uses this Google
-          account data only for sign-in and uses your Supabase account ID to find your library.
+          URL. Supabase stores these details with your sign-in record and uses your Google email
+          address as part of creating your account and signing you in. WatchShelf uses your
+          Supabase account ID to find your library.
         </p>
         <p>
-          If you choose email sign-in, WatchShelf sends the email address you enter to Supabase Auth
-          to request a one-time code. Supabase uses your email address and the code you enter to
-          verify your sign-in and create an account when needed.
-        </p>
-        <p>
-          WatchShelf saves your session in your browser so you can stay signed in. If you sign in
-          with Google, that session can include a Google access token.
+          WatchShelf saves your session in your browser so you can stay signed in. The session can
+          include a Google access token.
         </p>
       </section>
 
@@ -49,6 +45,7 @@
 
       <section class="space-y-2">
         <h2 class="text-xl font-semibold text-gray-950 dark:text-white">Browsing WatchShelf</h2>
+        <p>You can browse the catalog and title pages without signing in.</p>
         <p>
           Vercel hosts WatchShelf. WatchShelf sends your title searches to The Movie Database (TMDB)
           and uses TMDB to load movie and series details and artwork.
