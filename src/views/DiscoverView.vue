@@ -2,11 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import MediaCard from '@/components/MediaCard.vue'
-import { getLibraryEntries } from '@/data/library'
+import { useLibraryEntries } from '@/composables/useLibraryEntries'
 import { readDiscoverFilters, writeDiscoverFilters } from '@/domain/discoverSession'
 import { getGenres, getMovies, getTrending, getTvShows } from '@/api/tmdb'
 
-import type { LibraryStatus } from '@/types/library'
 import type { DiscoverFilters, DiscoverSort, Genre, MediaItem, MediaType } from '@/types/media'
 
 const props = defineProps<{ heading: string; mediaType?: MediaType }>()
@@ -16,7 +15,8 @@ const savedFilters: DiscoverFilters = props.mediaType
 
 const items = ref<MediaItem[]>([])
 const genres = ref<Genre[]>([])
-const libraryStatuses = ref(new Map<string, LibraryStatus>())
+const { entries: libraryEntries } = useLibraryEntries()
+const libraryStatuses = computed(() => new Map(libraryEntries.value.map((entry) => [entry.key, entry.status])))
 
 const currentPage = ref(1)
 const hasMore = ref(true)
@@ -126,17 +126,6 @@ async function loadGenres() {
   }
 }
 
-async function loadLibraryStatuses() {
-  try {
-    const entries = await getLibraryEntries()
-
-    libraryStatuses.value = new Map(entries.map((entry) => [entry.key, entry.status]))
-  } catch (err) {
-    console.error('Failed to load library statuses:', err)
-    libraryStatuses.value = new Map()
-  }
-}
-
 async function applyFilters() {
   appliedFilters.value = {
     sortBy: filterSort.value,
@@ -200,7 +189,6 @@ onMounted(() => {
 
   void loadGenres()
   void loadMedia()
-  void loadLibraryStatuses()
 })
 
 onBeforeUnmount(() => {

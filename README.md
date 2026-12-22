@@ -1,6 +1,6 @@
 # WatchShelf
 
-WatchShelf is a personal movie and TV tracking application built with Vue. It combines TMDB-powered discovery with a local-first library that stays on the user's browser and device.
+WatchShelf is a personal movie and TV tracking application built with Vue. It combines TMDB-powered discovery with an account library that syncs across devices.
 
 ## Live Demo
 
@@ -8,7 +8,9 @@ WatchShelf is a personal movie and TV tracking application built with Vue. It co
 
 ## Features
 
-- Browse weekly trending titles or dedicated Movies and Series catalogs.
+- Browse weekly trending titles or dedicated Movies and Series catalogs as a guest.
+- Sign in with Google or an email one-time code to sync your library.
+- Import a previous local library from the same browser and site.
 - Search TMDB separately for movies and TV series.
 - Filter catalog results by genre and year, then sort by popularity, rating, or release date.
 - Continue browsing through infinite scrolling while stale requests are safely ignored when the active view changes.
@@ -29,7 +31,8 @@ WatchShelf is a personal movie and TV tracking application built with Vue. It co
 - Vite
 - Vue Router
 - Tailwind CSS
-- IndexedDB for local library persistence
+- Supabase Auth and Postgres for accounts and libraries
+- IndexedDB for reading legacy libraries during import
 - `sessionStorage` for Discover state and `localStorage` for theme preference
 - TMDB API for catalog, search, genre, and title data
 - Vercel Functions for the server-side TMDB integration
@@ -37,9 +40,11 @@ WatchShelf is a personal movie and TV tracking application built with Vue. It co
 
 ## Architecture
 
-### Local-first library
+### Account library
 
-Library entries are stored directly in IndexedDB. WatchShelf requires no account or backend database, so saved titles, statuses, and TV progress remain local to the current browser and device.
+Supabase Postgres stores library entries with their status, TV progress, and timestamps. Row Level Security limits each account to its own entries. WatchShelf reloads the relevant library data when you open Library, Title Details, or a catalog view and when you return to its browser tab.
+
+If a previous WatchShelf library exists in IndexedDB for the same browser profile and site origin, Library offers a manual import. Import adds missing titles and leaves existing cloud entries and the IndexedDB backup intact. You can run it again after an interrupted attempt.
 
 ### TMDB proxy
 
@@ -52,17 +57,15 @@ Vue frontend
   -> TMDB API
 ```
 
-The frontend calls only WatchShelf's own API routes. `TMDB_ACCESS_TOKEN` is read server-side by the functions and is never included in the client bundle. The API exposes an intentional allowlist of operations—trending, discovery, search, genres, and details—instead of forwarding arbitrary TMDB paths. It also validates query parameters, normalizes error responses, applies route-specific CDN caching, and times out unavailable upstream requests.
+Catalog and title metadata requests go through WatchShelf's own API routes. `TMDB_ACCESS_TOKEN` is read server-side by the functions and is never included in the client bundle. The API exposes an intentional allowlist of operations—trending, discovery, search, genres, and details—instead of forwarding arbitrary TMDB paths. It also validates query parameters, normalizes error responses, applies route-specific CDN caching, and times out unavailable upstream requests.
 
 ### TV progress model
 
-Each TV show is one Library entry with a single sequential `watchedEpisodeCount`. Its `totalEpisodeCount` is stored in IndexedDB as a TMDB metadata snapshot, so Library can display `watched / total` without fetching TMDB whenever it opens. Media Details refreshes that snapshot when fresh TMDB metadata is available.
+Each TV show is one Library entry with a single sequential `watchedEpisodeCount`. Its `totalEpisodeCount` is stored in Postgres as a TMDB metadata snapshot, so Library can display `watched / total` without fetching TMDB whenever it opens. Media Details refreshes that snapshot when fresh TMDB metadata is available.
 
 Season progress on Details is derived from the same show-level count, and every season control updates that global sequential progress. Season 0 (Specials) is excluded.
 
-For TV, Completed requires a known positive total and means `watchedEpisodeCount === totalEpisodeCount`. Reaching the total automatically marks the show Completed; reducing progress from Completed moves it to Planned. Selecting Completed asks for confirmation and fills progress to the total. Changing from Completed to Planned or Watching also asks for confirmation and resets progress to zero.
-
-Planned and Watching can otherwise hold any progress below the total, and switching between them preserves progress. If TMDB adds episodes to a previously Completed show, it becomes Planned while retaining its earlier watched count. An unknown total never implies completion.
+A TV show is Planned at zero episodes, Watching with positive progress below a known total or with an unknown total, and Completed when progress reaches a known positive total. Selecting Planned resets progress. Selecting Watching preserves progress where possible and sets it to at least one episode. Selecting Completed fills progress to the total. If TMDB adds episodes, a previously Completed show returns to Watching with its earlier watched count.
 
 ## Getting Started
 
@@ -71,6 +74,7 @@ Planned and Watching can otherwise hold any progress below the total, and switch
 - Node.js `^22.18.0` or `>=24.12.0`
 - npm
 - A [TMDB API Read Access Token](https://developer.themoviedb.org/docs/authentication-application)
+- A Supabase project for sign-in and the account library
 - A Vercel account and the Vercel CLI workflow included in this repository
 
 ### Installation
@@ -96,11 +100,7 @@ Planned and Watching can otherwise hold any progress below the total, and switch
 
    On PowerShell, use `Copy-Item .env.example .env` instead.
 
-4. Add your TMDB API Read Access Token to `.env`:
-
-   ```dotenv
-   TMDB_ACCESS_TOKEN=your_token_here
-   ```
+4. Fill in the three variables below. Complete the Supabase, Google Cloud, and SMTP setup before testing sign-in.
 
 5. Authenticate and link the project when prompted by Vercel, then start the full local environment:
 
@@ -126,22 +126,49 @@ Planned and Watching can otherwise hold any progress below the total, and switch
 
 | Variable | Scope | Description |
 | --- | --- | --- |
-| `TMDB_ACCESS_TOKEN` | Server only | TMDB API Read Access Token used by the Vercel Functions. |
+| TMDB_ACCESS_TOKEN | Server only | TMDB API Read Access Token for the Vercel Functions. |
+| VITE_SUPABASE_URL | Browser | Supabase project URL, for example https://example-project.supabase.co. |
+| VITE_SUPABASE_PUBLISHABLE_KEY | Browser | Public Supabase publishable key, for example sb_publishable_example. |
 
-The token must not use the `VITE_` prefix: Vite-prefixed values can be exposed to browser code. `.env.example` documents the variable without containing a secret, while `.env` and other real environment files are excluded from version control.
+Find the Supabase values in the project's Connect dialog or API Keys settings. Keep the TMDB token server-side and store real values in the ignored local environment file or Vercel settings. The browser only needs the publishable key. Supabase service-role and secret keys, the Google client secret, and SMTP credentials belong outside the frontend environment.
 
-## Deployment
+## Supabase setup
 
-The Vite frontend and serverless API are designed to deploy together on Vercel. Configure `TMDB_ACCESS_TOKEN` in the Vercel project's environment variables before deploying. The rewrite in `vercel.json` serves `index.html` as the fallback for Vue Router's client-side routes.
+1. Apply [the library migration](supabase/migrations/20261222190000_create_library_entries.sql). With the Supabase CLI, run `supabase init` if needed, `supabase link --project-ref example-project`, then `supabase db push`. The migration creates the library table, the per-account title key, progress constraints, and four owner-scoped RLS policies. [Supabase migration guide](https://supabase.com/docs/guides/deployment/database-migrations)
+2. In Authentication, allow new users to sign up. Keep anonymous sign-ins disabled. Enable the Email provider and Confirm email. In Email Templates, edit **Confirm sign up** and **Magic link or OTP** (also shown as **Magic Link**). Both templates must send the code with `{{ .Token }}`. Use a six-digit OTP and keep the minimum request interval at 60 seconds to match the resend timer. [Supabase passwordless email setup](https://supabase.com/docs/guides/auth/auth-email-passwordless)
+3. In Authentication ? URL Configuration, set **Site URL** to your production origin, for example `https://watch-shelf.example.com`. Add the exact WatchShelf callback URLs under **Redirect URLs**, for example `http://localhost:3000/sign-in` for Vercel CLI, `http://localhost:5173/sign-in` for Vite, and `https://watch-shelf.example.com/sign-in` for production. Match the actual local host and port. Add `https://watch-shelf-preview.example.com/sign-in` if you use a stable preview domain. [Supabase redirect URL configuration](https://supabase.com/docs/guides/auth/redirect-urls)
+
+### Google Cloud OAuth
+
+1. In Google Auth Platform, set up Branding, an External audience, and the `openid`, `email`, and `profile` scopes. Add test users during testing and publish the OAuth app for public sign-in.
+2. Create a **Web application** OAuth client. Add the local and deployed WatchShelf origins to **Authorized JavaScript origins**. Under **Authorized redirect URIs**, use the callback displayed under the Supabase Google provider, for example `https://example-project.supabase.co/auth/v1/callback`.
+3. Enable Google under Supabase Authentication ? Sign In / Providers, enter the Google client ID and secret, and save. Supabase handles the Google callback, then redirects the browser to the allowlisted WatchShelf `/sign-in` route. [Supabase Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+
+### SMTP for public email sign-in
+
+Verify a sender address or domain with your SMTP provider. Enable custom SMTP in Supabase Authentication and enter the SMTP host, port, username, password, sender name, and verified sender address. Set an appropriate project email rate limit and test with an address outside your Supabase team. Supabase's default delivery service is restricted to team addresses. [Supabase custom SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
+
+## Vercel deployment
+
+Add the three variables in Vercel Project Settings ? Environment Variables for Production and for any Preview or Development environments you use. Redeploy after editing them so Vite builds with the updated public Supabase configuration. The existing SPA rewrite in [vercel.json](vercel.json) serves Vue Router paths, including the OAuth callback. Add the deployed callback URL to the Supabase allowlist before testing Google sign-in. [Vercel environment variables](https://vercel.com/docs/environment-variables)
+
+## Verification
+
+- Run `npm run lint` and `npm run build`.
+- As a guest, browse the catalog and a title. Open Library and sign in to check the return to Library. Start sign-in from **Add to Library** and confirm the return to the title. Save the title with a separate click.
+- In a configured deployment, test new and returning accounts with Google and with email OTP. Check wrong and expired codes, resend, and session restoration after reloading the page and reopening the browser.
+- Sign in to the same account in two browser profiles. In the first browser, save a title, change its status, update series progress, and remove it. After each action, revisit Library or Title Details in the second browser or switch away from that tab and back. Check the catalog badges after returning to Discover.
+- Sign in as a different account and confirm that the first account's titles are absent. Sign out and check that Title Details and catalog badges clear and that Library prompts for sign-in.
+- Use a browser profile with legacy IndexedDB data on the same origin. Import after signing in, compare status, progress and timestamps, and run import again to confirm duplicates are skipped. Verify that a title already in the cloud keeps its cloud state and that the local copy is still readable.
 
 ## Project Decisions
 
-- **Local-first persistence:** IndexedDB provides durable personal-library storage without authentication, a user service, or a database backend.
+- **Cloud persistence:** Supabase Postgres stores account libraries. The app reads IndexedDB only for explicit legacy imports.
 - **Separate status concepts:** Library statuses describe the user's relationship with a title; TMDB release badges describe its production or release state. Movies use Planned and Completed, while TV uses Planned, Watching, and Completed.
 - **Sequential TV progress:** One Library entry and one watched count per show support overall and derived season progress without a per-episode data model.
-- **Single media provider:** TMDB is the only external source for discovery and media metadata; IndexedDB holds the local personal library and cached TV totals.
+- **Single media provider:** TMDB supplies discovery and media metadata. Postgres holds the account library and cached TV totals.
 - **Server-side credentials:** A narrow Vercel API layer keeps the TMDB token out of the browser and centralizes validation, caching, timeouts, and safe error handling.
-- **Scoped browser state:** Discover controls use `sessionStorage`, theme preference uses `localStorage`, and library records use IndexedDB—each matching the intended lifetime and data shape.
+- **Scoped browser state:** Discover controls use session storage. Theme preference and the Supabase Auth session persist in local storage.
 - **Composition over global state:** Focused composables, domain modules, and data-access functions provide shared behavior without an additional state-management dependency.
 
 ## TMDB Attribution

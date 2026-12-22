@@ -1,6 +1,21 @@
 <script setup lang="ts">
+import { watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
 import AppHeader from '@/components/AppHeader.vue'
 import ScrollToTop from '@/components/ScrollToTop.vue'
+import { useAuth } from '@/data/auth'
+import { signInRoute } from '@/router/signInRoute'
+
+const route = useRoute()
+const router = useRouter()
+const { account } = useAuth()
+
+watch(account, (current) => {
+  if (!current && route.name === 'library') {
+    void router.replace(signInRoute(route.fullPath))
+  }
+})
 </script>
 
 <template>
@@ -9,7 +24,10 @@ import ScrollToTop from '@/components/ScrollToTop.vue'
 
     <div class="flex-1">
       <RouterView v-slot="{ Component, route }">
-        <component :is="Component" :key="route.name" />
+        <component
+          :is="Component"
+          :key="route.name === 'library' ? account?.userId ?? 'guest-library' : route.name"
+        />
       </RouterView>
     </div>
 

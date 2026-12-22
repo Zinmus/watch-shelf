@@ -1,183 +1,228 @@
-import type {
-  LibraryEntry,
-  LibraryEntryInput,
-  LibraryStatus,
-  TvLibraryEntry,
-} from '@/types/library'
+﻿import type { LibraryAccount } from '@/data/auth'
+import { supabase } from '@/data/supabase'
+import { applyTvStatusChange, deriveTvLibraryState } from '@/domain/tvLibraryState'
+import type { LibraryEntry, LibraryEntryInput, LibraryStatus } from '@/types/library'
 import type { MediaType } from '@/types/media'
 
-import {
-  createLibraryEntryKey,
-  LIBRARY_STORE,
-  openDatabase,
-  requestToPromise,
-  transactionToPromise,
-} from '@/data/database'
-import { applyTvStatusChange, deriveTvLibraryState } from '@/domain/tvLibraryState'
+interface LibraryRow {
+  tmdb_id: number
+  media_type: MediaType
+  title: string
+  status: LibraryStatus
+  added_at: string
+  updated_at: string
+  watched_episode_count: number | null
+  total_episode_count: number | null
+  revision: number
+}
 
-function normalizeLibraryEntry(entry: LibraryEntry): LibraryEntry {
-  if (entry.mediaType !== 'tv') {
-    return entry
+type LibraryChanges = Pick<LibraryRow, 'status' | 'watched_episode_count' | 'total_episode_count'>
+type NewLibraryRow = Omit<LibraryRow, 'revision' | 'added_at' | 'updated_at'> &
+  Partial<Pick<LibraryRow, 'added_at' | 'updated_at'>>
+
+const columns =
+  'tmdb_id,media_type,title,status,added_at,updated_at,watched_episode_count,total_episode_count,revision'
+const primaryKey = 'user_id,media_type,tmdb_id'
+const pageSize = 100
+
+function table(account: LibraryAccount) {
+  account.signal.throwIfAborted()
+  if (!supabase) throw new Error('Library is unavailable.')
+  return supabase.from('library_entries')
+}
+
+function forTitle(account: LibraryAccount, type: MediaType, id: number) {
+  return { user_id: account.userId, media_type: type, tmdb_id: id }
+}
+
+function toEntry(row: LibraryRow): LibraryEntry {
+  const entry = {
+    key: `${row.media_type}:${row.tmdb_id}`,
+    tmdbId: row.tmdb_id,
+    title: row.title,
+    status: row.status,
+    addedAt: row.added_at,
+    updatedAt: row.updated_at,
   }
+  return row.media_type === 'tv'
+    ? {
+        ...entry,
+        mediaType: 'tv',
+        watchedEpisodeCount: row.watched_episode_count ?? 0,
+        totalEpisodeCount: row.total_episode_count,
+      }
+    : { ...entry, mediaType: 'movie' }
+}
 
+function toProgress(state: ReturnType<typeof deriveTvLibraryState>): LibraryChanges {
   return {
-    ...entry,
-    ...deriveTvLibraryState(entry.watchedEpisodeCount, entry.totalEpisodeCount),
+    status: state.status,
+    watched_episode_count: state.watchedEpisodeCount,
+    total_episode_count: state.totalEpisodeCount,
   }
+}
+
+async function getRow(account: LibraryAccount, type: MediaType, id: number) {
+  const { data, error } = await table(account)
+    .select(columns)
+    .match(forTitle(account, type, id))
+    .abortSignal(account.signal)
+    .maybeSingle<LibraryRow>()
+  if (error) throw error
+  return data
 }
 
 export async function getLibraryEntry(
-  mediaType: MediaType,
-  tmdbId: number,
-): Promise<LibraryEntry | undefined> {
-  const database = await openDatabase()
-  const transaction = database.transaction(LIBRARY_STORE, 'readonly')
-  const request = transaction
-    .objectStore(LIBRARY_STORE)
-    .get(createLibraryEntryKey(mediaType, tmdbId))
+  account: LibraryAccount,
+  type: MediaType,
+  id: number,
+  totalEpisodeCount?: number | null,
+): Promise<LibraryEntry | null> {
+  const row = await getRow(account, type, id)
+  if (!row) return null
+  if (
+    row.media_type === 'movie' ||
+    totalEpisodeCount === undefined ||
+    row.total_episode_count === totalEpisodeCount
+  )
+    return toEntry(row)
 
-  const entry = await requestToPromise<LibraryEntry | undefined>(request)
-  return entry && normalizeLibraryEntry(entry)
+  const changes = toProgress(
+    deriveTvLibraryState(row.watched_episode_count ?? 0, totalEpisodeCount),
+  )
+  return updateRow(account, row, changes)
 }
 
-export async function getLibraryEntries(): Promise<LibraryEntry[]> {
-  const database = await openDatabase()
-  const transaction = database.transaction(LIBRARY_STORE, 'readonly')
-  const request = transaction.objectStore(LIBRARY_STORE).getAll()
+export async function getLibraryEntries(account: LibraryAccount): Promise<LibraryEntry[]> {
+  const entries: LibraryEntry[] = []
+  let after: LibraryRow | undefined
 
-  const entries = await requestToPromise<LibraryEntry[]>(request)
-  return entries.map(normalizeLibraryEntry)
+  do {
+    const query = table(account)
+      .select(columns)
+      .eq('user_id', account.userId)
+      .order('media_type')
+      .order('tmdb_id')
+      .limit(pageSize)
+      .abortSignal(account.signal)
+
+    if (after) {
+      const { media_type, tmdb_id } = after
+      query.or(`media_type.gt.${media_type},and(media_type.eq.${media_type},tmdb_id.gt.${tmdb_id})`)
+    }
+
+    const { data, error } = await query.overrideTypes<LibraryRow[], { merge: false }>()
+    if (error) throw error
+    entries.push(...data.map(toEntry))
+    after = data.length === pageSize ? data.at(-1) : undefined
+  } while (after)
+
+  return entries
+}
+
+async function updateRow(account: LibraryAccount, row: LibraryRow, changes: Partial<LibraryRow>) {
+  const { data, error } = await table(account)
+    .update(changes)
+    .match(forTitle(account, row.media_type, row.tmdb_id))
+    .eq('revision', row.revision)
+    .eq('added_at', row.added_at)
+    .select(columns)
+    .abortSignal(account.signal)
+    .maybeSingle<LibraryRow>()
+  if (error) throw error
+  if (!data) throw new Error('This title changed on another device. Please try again.')
+  return toEntry(data)
+}
+
+async function insertAbsent(account: LibraryAccount, entry: NewLibraryRow) {
+  const { data, error } = await table(account)
+    .upsert(
+      { user_id: account.userId, ...entry },
+      { onConflict: primaryKey, ignoreDuplicates: true },
+    )
+    .select(columns)
+    .abortSignal(account.signal)
+    .maybeSingle<LibraryRow>()
+  if (error) throw error
+  return data
 }
 
 export async function saveLibraryEntry(
+  account: LibraryAccount,
   input: LibraryEntryInput,
   status: LibraryStatus,
+  adding: boolean,
 ): Promise<LibraryEntry> {
-  if (input.mediaType === 'movie' && status === 'watching') {
-    throw new Error('Watching is unavailable for movies.')
-  }
+  const { mediaType, tmdbId, title } = input
+  const existing = adding ? null : await getRow(account, mediaType, tmdbId)
+  if (!adding && !existing)
+    throw new Error('This title was removed from your library. Refresh to continue.')
 
-  const database = await openDatabase()
-  const transaction = database.transaction(LIBRARY_STORE, 'readwrite')
-  const transactionComplete = transactionToPromise(transaction)
-  const store = transaction.objectStore(LIBRARY_STORE)
-  const key = createLibraryEntryKey(input.mediaType, input.tmdbId)
-  const existingEntry = await requestToPromise<LibraryEntry | undefined>(store.get(key))
-  const now = new Date().toISOString()
-  const sharedEntry = {
-    key,
-    tmdbId: input.tmdbId,
-    title: input.title,
+  let changes: LibraryChanges = {
     status,
-    addedAt: existingEntry?.addedAt ?? now,
-    updatedAt: now,
+    watched_episode_count: null,
+    total_episode_count: null,
   }
-  let entry: LibraryEntry
-
   if (input.mediaType === 'tv') {
-    const tvState = applyTvStatusChange(
-      existingEntry?.mediaType === 'tv' ? existingEntry.watchedEpisodeCount : 0,
-      input.totalEpisodeCount,
+    const state = applyTvStatusChange(
+      existing?.watched_episode_count ?? 0,
+      existing ? existing.total_episode_count : input.totalEpisodeCount,
       status,
     )
-
-    if (!tvState) {
-      transaction.abort()
-      await transactionComplete.catch(() => undefined)
-      throw new Error('This TV library transition is not available.')
-    }
-
-    entry = {
-      ...sharedEntry,
-      ...tvState,
-      mediaType: 'tv',
-    }
-  } else {
-    entry = {
-      ...sharedEntry,
-      mediaType: 'movie',
-    }
+    if (!state) throw new Error('This status is unavailable for this series.')
+    changes = toProgress(state)
   }
 
-  store.put(entry)
-  await transactionComplete
+  if (existing) {
+    return updateRow(account, existing, { ...changes, title, updated_at: new Date().toISOString() })
+  }
 
-  return entry
+  const row =
+    (await insertAbsent(account, { media_type: mediaType, tmdb_id: tmdbId, title, ...changes })) ??
+    (await getRow(account, mediaType, tmdbId))
+  if (!row) throw new Error('This title changed on another device. Please try again.')
+  return toEntry(row)
 }
 
 export async function updateTvLibraryProgress(
+  account: LibraryAccount,
   tmdbId: number,
   watchedEpisodeCount: number,
-): Promise<TvLibraryEntry> {
-  const database = await openDatabase()
-  const transaction = database.transaction(LIBRARY_STORE, 'readwrite')
-  const transactionComplete = transactionToPromise(transaction)
-  const store = transaction.objectStore(LIBRARY_STORE)
-  const key = createLibraryEntryKey('tv', tmdbId)
-  const existingEntry = await requestToPromise<LibraryEntry | undefined>(store.get(key))
-
-  if (!existingEntry || existingEntry.mediaType !== 'tv') {
-    transaction.abort()
-    await transactionComplete.catch(() => undefined)
-    throw new Error('TV library entry not found.')
-  }
-
-  const entry: TvLibraryEntry = {
-    ...existingEntry,
-    ...deriveTvLibraryState(watchedEpisodeCount, existingEntry.totalEpisodeCount),
-    updatedAt: new Date().toISOString(),
-  }
-
-  store.put(entry)
-  await transactionComplete
-
-  return entry
+): Promise<LibraryEntry> {
+  const row = await getRow(account, 'tv', tmdbId)
+  if (!row) throw new Error('This title was removed from your library. Refresh to continue.')
+  const changes = toProgress(deriveTvLibraryState(watchedEpisodeCount, row.total_episode_count))
+  return updateRow(account, row, { ...changes, updated_at: new Date().toISOString() })
 }
 
-export async function refreshTvLibraryMetadata(
-  tmdbId: number,
-  totalEpisodeCount: number | null,
-): Promise<TvLibraryEntry | undefined> {
-  const database = await openDatabase()
-  const transaction = database.transaction(LIBRARY_STORE, 'readwrite')
-  const transactionComplete = transactionToPromise(transaction)
-  const store = transaction.objectStore(LIBRARY_STORE)
-  const key = createLibraryEntryKey('tv', tmdbId)
-  const existingEntry = await requestToPromise<LibraryEntry | undefined>(store.get(key))
-
-  if (!existingEntry || existingEntry.mediaType !== 'tv') {
-    await transactionComplete
-    return undefined
-  }
-
-  const nextState = deriveTvLibraryState(existingEntry.watchedEpisodeCount, totalEpisodeCount)
-
-  if (
-    existingEntry.status === nextState.status &&
-    existingEntry.watchedEpisodeCount === nextState.watchedEpisodeCount &&
-    existingEntry.totalEpisodeCount === nextState.totalEpisodeCount
-  ) {
-    await transactionComplete
-    return existingEntry
-  }
-
-  const entry: TvLibraryEntry = {
-    ...existingEntry,
-    ...nextState,
-  }
-
-  store.put(entry)
-  await transactionComplete
-
-  return entry
+export async function removeLibraryEntry(account: LibraryAccount, type: MediaType, id: number) {
+  const { error } = await table(account)
+    .delete()
+    .match(forTitle(account, type, id))
+    .abortSignal(account.signal)
+  if (error) throw error
 }
 
-export async function removeLibraryEntry(mediaType: MediaType, tmdbId: number): Promise<void> {
-  const database = await openDatabase()
-  const transaction = database.transaction(LIBRARY_STORE, 'readwrite')
-  const transactionComplete = transactionToPromise(transaction)
-
-  transaction.objectStore(LIBRARY_STORE).delete(createLibraryEntryKey(mediaType, tmdbId))
-
-  await transactionComplete
+export async function importLocalLibrary(account: LibraryAccount, entries: LibraryEntry[]) {
+  const result = { added: 0, skipped: 0, failed: 0 }
+  for (const entry of entries) {
+    if (account.signal.aborted) break
+    try {
+      const row = await insertAbsent(account, {
+        media_type: entry.mediaType,
+        tmdb_id: entry.tmdbId,
+        title: entry.title,
+        status: entry.status,
+        added_at: entry.addedAt,
+        updated_at: entry.updatedAt,
+        watched_episode_count: entry.mediaType === 'tv' ? entry.watchedEpisodeCount : null,
+        total_episode_count: entry.mediaType === 'tv' ? entry.totalEpisodeCount : null,
+      })
+      if (row) result.added++
+      else result.skipped++
+    } catch {
+      result.failed++
+    }
+  }
+  return result
 }

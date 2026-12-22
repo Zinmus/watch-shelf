@@ -1,9 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { authReady, useAuth } from '@/data/auth'
 import DiscoverView from '@/views/DiscoverView.vue'
 import LibraryView from '@/views/LibraryView.vue'
 import MediaDetailsView from '@/views/MediaDetailsView.vue'
 import { DEFAULT_DOCUMENT_TITLE, setDocumentTitle } from '@/router/documentTitle'
+import { signInRoute } from '@/router/signInRoute'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -43,6 +45,12 @@ const router = createRouter({
       meta: { title: 'Library' },
     },
     {
+      path: '/sign-in',
+      name: 'sign-in',
+      component: () => import('@/views/SignInView.vue'),
+      meta: { title: 'Sign in' },
+    },
+    {
       path: '/title/:type/:id',
       name: 'media-details',
       component: MediaDetailsView,
@@ -53,6 +61,15 @@ const router = createRouter({
   scrollBehavior(_to, _from, savedPosition) {
     return savedPosition ?? { top: 0 }
   },
+})
+
+const { account } = useAuth()
+
+router.beforeEach(async (to) => {
+  if (to.name === 'library') {
+    await authReady
+    if (!account.value) return signInRoute(to.fullPath)
+  }
 })
 
 router.afterEach((to) => {

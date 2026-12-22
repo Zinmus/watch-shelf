@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import LibraryStatusControl from '@/components/LibraryStatusControl.vue'
@@ -9,9 +9,10 @@ import TvProgressControl from '@/components/TvProgressControl.vue'
 import TvSeasonProgressList from '@/components/TvSeasonProgressList.vue'
 
 import { getMovie, getTvShow } from '@/api/tmdb'
+import { useVisibleRefresh } from '@/composables/useVisibleRefresh'
+import { useAuth, type LibraryAccount } from '@/data/auth'
 import {
   getLibraryEntry,
-  refreshTvLibraryMetadata,
   removeLibraryEntry,
   saveLibraryEntry,
   updateTvLibraryProgress,
@@ -25,6 +26,7 @@ import {
   getTotalMainEpisodeCount,
 } from '@/domain/tvProgress'
 import { setMediaDocumentTitle } from '@/router/documentTitle'
+import { signInRoute } from '@/router/signInRoute'
 
 import type { LibraryEntry, LibraryEntryInput, LibraryStatus } from '@/types/library'
 import type { MediaDetails, MediaType } from '@/types/media'
@@ -33,6 +35,7 @@ const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500'
 
 const route = useRoute()
 const router = useRouter()
+const { account, authLoading } = useAuth()
 
 const media = ref<MediaDetails | null>(null)
 const libraryEntry = ref<LibraryEntry | null>(null)
@@ -40,8 +43,8 @@ const loading = ref(false)
 const libraryLoading = ref(false)
 const savingLibrary = ref(false)
 const error = ref<string | null>(null)
-const libraryError = ref<string | null>(null)
-const libraryNotice = ref<string | null>(null)
+const libraryLoadError = ref(false)
+const writeError = shallowRef<{ message: string; retry: () => void } | null>(null)
 
 const totalMainEpisodeCount = computed(() =>
   media.value?.mediaType === 'tv'
@@ -97,7 +100,10 @@ const showTvProgress = computed(
   () => media.value?.mediaType === 'tv' && libraryEntry.value?.mediaType === 'tv',
 )
 
-let loadVersion = 0
+let mediaVersion = 0
+let libraryVersion = 0
+let refreshAfterSave = false
+let refreshEpisodeTotal = true
 
 function isMediaType(value: string): value is MediaType {
   return value === 'movie' || value === 'tv'
@@ -123,191 +129,137 @@ function getLibraryEntryInput(title: MediaDetails): LibraryEntryInput {
     : { ...details, mediaType: 'movie' }
 }
 
-async function refreshTvEpisodeTotal(version: number) {
-  if (media.value?.mediaType !== 'tv' || libraryEntry.value?.mediaType !== 'tv') {
-    return
-  }
-
-  try {
-    const updatedEntry = await refreshTvLibraryMetadata(
-      media.value.id,
-      totalMainEpisodeCount.value,
-    )
-
-    if (version !== loadVersion) {
-      return
-    }
-
-    libraryEntry.value = updatedEntry ?? null
-  } catch (cause) {
-    if (version === loadVersion) {
-      console.error(cause)
-      libraryError.value = 'Failed to refresh this title\'s episode total.'
-    }
-  }
-}
-
-async function reconcileMovieState(version: number) {
-  if (media.value?.mediaType !== 'movie' || libraryEntry.value?.status !== 'watching') {
-    return
-  }
-
-  try {
-    const updatedEntry = await saveLibraryEntry(getLibraryEntryInput(media.value), 'planned')
-
-    if (version !== loadVersion) {
-      return
-    }
-
-    libraryEntry.value = updatedEntry
-    libraryNotice.value = 'Status was updated to Planned for this movie.'
-  } catch (cause) {
-    if (version === loadVersion) {
-      console.error(cause)
-      libraryError.value = 'Failed to normalize this movie\'s library state.'
-    }
-  }
-}
-
 async function loadMedia() {
-  const version = ++loadVersion
+  const version = ++mediaVersion
   const type = String(route.params.type)
   const id = Number(route.params.id)
 
   media.value = null
-  libraryEntry.value = null
   error.value = null
-  libraryError.value = null
-  libraryNotice.value = null
   loading.value = false
-  libraryLoading.value = false
-  savingLibrary.value = false
 
-  if (!isMediaType(type) || !Number.isFinite(id)) {
+  if (!isMediaType(type) || !Number.isSafeInteger(id) || id <= 0) {
     error.value = 'Invalid media URL.'
     return
   }
 
   loading.value = true
-  libraryLoading.value = true
+  try {
+    const title = await (type === 'movie' ? getMovie(id) : getTvShow(id))
+    if (version === mediaVersion) {
+      media.value = title
+      setMediaDocumentTitle(title.title, title.mediaType)
+    }
+  } catch (cause) {
+    if (version === mediaVersion) {
+      console.error(cause)
+      error.value = 'Failed to load media details.'
+    }
+  } finally {
+    if (version === mediaVersion) loading.value = false
+  }
+}
 
-  const detailsPromise = type === 'movie' ? getMovie(id) : getTvShow(id)
-  const libraryPromise = getLibraryEntry(type, id)
-  const [detailsResult, libraryResult] = await Promise.allSettled([
-    detailsPromise,
-    libraryPromise,
-  ])
-
-  if (version !== loadVersion) {
+async function refreshLibrary() {
+  if (libraryLoading.value) return
+  if (savingLibrary.value) {
+    refreshAfterSave = true
     return
   }
 
-  if (detailsResult.status === 'fulfilled') {
-    media.value = detailsResult.value
+  const current = account.value
+  const title = media.value
+  const version = ++libraryVersion
+  if (!current || !title) return
 
-    if (
-      route.name === 'media-details' &&
-      String(route.params.type) === type &&
-      Number(route.params.id) === id
-    ) {
-      setMediaDocumentTitle(detailsResult.value.title, detailsResult.value.mediaType)
+  libraryLoading.value = true
+  libraryLoadError.value = false
+  try {
+    const entry = await getLibraryEntry(
+      current,
+      title.mediaType,
+      title.id,
+      refreshEpisodeTotal ? totalMainEpisodeCount.value : undefined,
+    )
+    if (version === libraryVersion) {
+      libraryEntry.value = entry
+      refreshEpisodeTotal = false
     }
-  } else {
-    console.error(detailsResult.reason)
-    error.value = 'Failed to load media details.'
-  }
-
-  if (libraryResult.status === 'fulfilled') {
-    libraryEntry.value = libraryResult.value ?? null
-  } else {
-    console.error(libraryResult.reason)
-    libraryError.value = 'Failed to load this title\'s library state.'
-  }
-
-  loading.value = false
-
-  if (detailsResult.status === 'fulfilled' && libraryResult.status === 'fulfilled') {
-    if (type === 'movie') {
-      await reconcileMovieState(version)
-    } else {
-      await refreshTvEpisodeTotal(version)
-    }
-  }
-
-  if (version === loadVersion) {
-    libraryLoading.value = false
+  } catch {
+    if (version === libraryVersion) libraryLoadError.value = true
+  } finally {
+    if (version === libraryVersion) libraryLoading.value = false
   }
 }
 
 async function changeLibraryEntry(
-  change: () => Promise<LibraryEntry | null>,
+  change: (current: LibraryAccount) => Promise<LibraryEntry | null>,
   errorMessage: string,
 ) {
-  const version = loadVersion
+  const current = account.value
+  if (!current || savingLibrary.value || libraryLoading.value) return
+
+  const version = libraryVersion
+  savingLibrary.value = true
+  writeError.value = null
   try {
-    savingLibrary.value = true
-    libraryError.value = null
-    libraryNotice.value = null
-    const updatedEntry = await change()
-    if (version === loadVersion) {
-      libraryEntry.value = updatedEntry
-    }
-  } catch (cause) {
-    console.error(cause)
-    if (version === loadVersion) {
-      libraryError.value = errorMessage
+    const entry = await change(current)
+    if (version === libraryVersion) libraryEntry.value = entry
+  } catch {
+    if (version === libraryVersion) {
+      writeError.value = { message: errorMessage, retry: () => void changeLibraryEntry(change, errorMessage) }
+      refreshAfterSave = true
     }
   } finally {
-    if (version === loadVersion) {
+    if (version === libraryVersion) {
       savingLibrary.value = false
+      if (refreshAfterSave) {
+        refreshAfterSave = false
+        void refreshLibrary()
+      }
     }
   }
 }
 
 function handleStatusChange(status: LibraryStatus) {
-  if (!media.value || savingLibrary.value || status === libraryEntry.value?.status) {
+  if (!media.value || savingLibrary.value || status === libraryEntry.value?.status) return
+  if (!account.value) {
+    void router.push(signInRoute(route.fullPath))
     return
   }
 
   const input = getLibraryEntryInput(media.value)
+  const adding = !libraryEntry.value
   void changeLibraryEntry(
-    () => saveLibraryEntry(input, status),
+    (current) => saveLibraryEntry(current, input, status, adding),
     "Failed to update this title's library state.",
   )
 }
 
 function handleRemove() {
   const entry = libraryEntry.value
-  if (!entry || savingLibrary.value) {
-    return
-  }
+  if (!entry || savingLibrary.value) return
 
   const message = entry.mediaType === 'tv'
     ? 'Remove this title and delete its episode progress?'
     : 'Remove this title from your library?'
-  if (!window.confirm(message)) {
-    return
-  }
+  if (!window.confirm(message)) return
 
-  void changeLibraryEntry(async () => {
-    await removeLibraryEntry(entry.mediaType, entry.tmdbId)
+  void changeLibraryEntry(async (current) => {
+    await removeLibraryEntry(current, entry.mediaType, entry.tmdbId)
     return null
   }, 'Failed to remove this title from your library.')
 }
 
 function updateProgress(requestedCount: number) {
   const entry = libraryEntry.value
-  if (entry?.mediaType !== 'tv' || savingLibrary.value) {
-    return
-  }
+  if (entry?.mediaType !== 'tv' || savingLibrary.value) return
 
   const nextCount = clampWatchedEpisodeCount(requestedCount, entry.totalEpisodeCount)
-  if (nextCount === entry.watchedEpisodeCount) {
-    return
-  }
+  if (nextCount === entry.watchedEpisodeCount) return
 
   void changeLibraryEntry(
-    () => updateTvLibraryProgress(entry.tmdbId, nextCount),
+    (current) => updateTvLibraryProgress(current, entry.tmdbId, nextCount),
     'Failed to update episode progress.',
   )
 }
@@ -326,8 +278,21 @@ function updateSeasonProgress(seasonNumber: number, requestedCount: number) {
   )
 }
 
-watch(() => [route.params.type, route.params.id], loadMedia, {
-  immediate: true,
+watch(() => [route.params.type, route.params.id], loadMedia, { immediate: true })
+watch([media, account], () => {
+  libraryEntry.value = null
+  libraryLoading.value = false
+  savingLibrary.value = false
+  libraryLoadError.value = false
+  writeError.value = null
+  refreshAfterSave = false
+  refreshEpisodeTotal = true
+  void refreshLibrary()
+}, { flush: 'sync' })
+useVisibleRefresh(refreshLibrary)
+onScopeDispose(() => {
+  mediaVersion++
+  libraryVersion++
 })
 </script>
 
@@ -370,7 +335,11 @@ watch(() => [route.params.type, route.params.id], loadMedia, {
           </div>
 
           <section class="mt-3 space-y-2">
-            <p v-if="libraryLoading" class="text-sm text-gray-500 dark:text-gray-400">Loading library status...</p>
+            <p v-if="authLoading || libraryLoading" role="status" class="text-sm text-gray-500 dark:text-gray-400">Loading library status...</p>
+            <div v-else-if="libraryLoadError" class="space-y-1 text-sm">
+              <p role="alert" class="text-red-600 dark:text-red-400">Failed to load this title's library state.</p>
+              <button type="button" class="font-medium underline" @click="refreshLibrary">Try loading again</button>
+            </div>
 
             <template v-else>
               <LibraryStatusControl
@@ -398,14 +367,13 @@ watch(() => [route.params.type, route.params.id], loadMedia, {
                 />
               </div>
 
-              <p v-if="libraryError" class="text-sm text-red-600 dark:text-red-400">
-                {{ libraryError }}
-              </p>
-
-              <p v-if="libraryNotice" class="text-sm text-gray-600 dark:text-gray-400">
-                {{ libraryNotice }}
-              </p>
+              <p v-if="savingLibrary" role="status" class="text-sm text-gray-600 dark:text-gray-400">Saving library changes...</p>
             </template>
+
+            <div v-if="writeError" class="space-y-1 text-sm">
+              <p role="alert" class="text-red-600 dark:text-red-400">{{ writeError.message }}</p>
+              <button type="button" class="font-medium underline disabled:opacity-50" :disabled="savingLibrary || libraryLoading" @click="writeError.retry">Retry change</button>
+            </div>
           </section>
         </div>
 

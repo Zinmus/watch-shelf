@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
+import LibraryImport from '@/components/LibraryImport.vue'
 import LibraryRow from '@/components/LibraryRow.vue'
-import { getLibraryEntries } from '@/data/library'
+import { useLibraryEntries } from '@/composables/useLibraryEntries'
+import { useAuth } from '@/data/auth'
 import type { LibraryEntry, LibraryStatus } from '@/types/library'
 import type { MediaType } from '@/types/media'
 
@@ -34,9 +36,8 @@ const SECTION_TITLES: Record<LibraryStatus, string> = {
 const SECTION_ORDER: LibraryStatus[] = ['watching', 'planned', 'completed']
 const activeType = ref<MediaFilter>('all')
 const sortOrder = ref<SortOrder>('title')
-const entries = ref<LibraryEntry[]>([])
-const loading = ref(true)
-const error = ref<string | null>(null)
+const { account } = useAuth()
+const { entries, loading, error, refresh } = useLibraryEntries()
 
 const hasEntries = computed(() => entries.value.length > 0)
 const movieCount = computed(
@@ -64,37 +65,25 @@ const visibleSections = computed<LibrarySection[]>(() =>
       .sort((a, b) =>
         sortOrder.value === 'title'
           ? a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
-          : b.updatedAt.localeCompare(a.updatedAt),
+          : Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
       ),
   })).filter((section) => section.entries.length > 0),
 )
 
-async function loadLibrary() {
-  loading.value = true
-  error.value = null
-  try {
-    entries.value = await getLibraryEntries()
-  } catch (cause) {
-    console.error(cause)
-    error.value = 'Failed to load your library.'
-  } finally {
-    loading.value = false
-  }
-}
 function resetMediaFilter() {
   activeType.value = 'all'
 }
-onMounted(loadLibrary)
 </script>
 
 <template>
-  <main class="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+  <main v-if="account" class="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
     <header class="mb-6 border-b border-gray-200 pb-5 dark:border-gray-800">
       <h1 class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white">Library</h1>
       <p class="mt-2 text-gray-600 dark:text-gray-400">
         Your saved movies, series, and viewing progress.
       </p>
     </header>
+    <LibraryImport :account="account" @imported="refresh" />
     <div class="grid items-start gap-6 md:grid-cols-[minmax(0,3fr)_minmax(14rem,1fr)]">
       <aside class="order-first space-y-4 md:order-last">
         <section
@@ -184,18 +173,18 @@ onMounted(loadLibrary)
           </div>
         </section>
       </aside>
-      <p v-if="loading" class="py-12 text-center text-gray-500 dark:text-gray-400">
+      <p v-if="loading && !hasEntries" role="status" class="py-12 text-center text-gray-500 dark:text-gray-400">
         Loading library...
       </p>
       <div
         v-else-if="error"
         class="rounded-lg border border-red-100 bg-red-50 px-6 py-10 text-center dark:border-red-900/60 dark:bg-red-950/40"
       >
-        <p class="text-red-700 dark:text-red-300">{{ error }}</p>
+        <p role="alert" class="text-red-700 dark:text-red-300">Failed to load your library.</p>
         <button
           type="button"
           class="mt-4 rounded-lg bg-gray-950 px-4 py-2 text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-950 dark:hover:bg-white"
-          @click="loadLibrary"
+          @click="refresh"
         >
           Try again
         </button>
