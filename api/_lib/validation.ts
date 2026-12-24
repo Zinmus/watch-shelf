@@ -24,6 +24,14 @@ export function getSearchParams(request: Request, allowedNames: readonly string[
   return searchParams
 }
 
+export function parseLanguage(searchParams: URLSearchParams): string {
+  const language = searchParams.get('language') ?? 'en-US'
+  if (!['en-US', 'uk-UA', 'ru-RU', 'pl-PL'].includes(language)) {
+    invalidQuery('Unsupported language.')
+  }
+  return language
+}
+
 export function parseMediaType(searchParams: URLSearchParams): MediaType {
   const value = searchParams.get('type')
 

@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { t, locale, formatResultCount } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
@@ -16,7 +17,7 @@ const results = ref<MediaItem[]>([])
 const loading = ref(false)
 const error = ref(false)
 
-watch(trimmedQuery, (value, _previous, onCleanup) => {
+watch([trimmedQuery, locale], ([value], _previous, onCleanup) => {
   results.value = []
   error.value = false
   loading.value = value.length >= 2
@@ -89,9 +90,9 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
       ref="input"
       v-model="query"
       type="search"
-      aria-label="Search movies or series"
+      :aria-label="t('searchMedia')"
       aria-controls="global-search-results"
-      placeholder="Search movies or series"
+      :placeholder="t('searchMedia')"
       autocomplete="off"
       maxlength="100"
       class="h-10 w-full appearance-none rounded-lg border border-gray-200 bg-gray-50 pr-10 pl-9 text-sm text-gray-950 placeholder:text-gray-500 [&::-webkit-search-cancel-button]:hidden dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 dark:placeholder:text-gray-400"
@@ -103,7 +104,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
     <button
       v-if="query"
       type="button"
-      aria-label="Clear search"
+      :aria-label="t('clearSearch')"
       class="absolute top-1 right-1 flex size-8 items-center justify-center rounded-md text-gray-500 hover:bg-gray-200 hover:text-gray-950 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
       @click="clearAndFocus"
     >
@@ -118,13 +119,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
       class="absolute inset-x-0 top-full z-10 mt-1 max-h-[min(26rem,55vh)] overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-900 dark:shadow-black/30"
     >
       <div role="status" class="text-sm text-gray-600 dark:text-gray-400">
-        <p v-if="loading" class="px-3 py-2">Searching...</p>
-        <p v-else-if="error" class="px-3 py-2">Search failed. Try again.</p>
-        <p v-else-if="!results.length" class="px-3 py-2">No results found.</p>
-        <span v-else class="sr-only">{{ results.length }} results</span>
+        <p v-if="loading" class="px-3 py-2">{{ t('searching') }}</p>
+        <p v-else-if="error" class="px-3 py-2">{{ t('searchError') }}</p>
+        <p v-else-if="!results.length" class="px-3 py-2">{{ t('noResults') }}</p>
+        <span v-else class="sr-only">{{ formatResultCount(results.length) }}</span>
       </div>
 
-      <ul v-if="results.length" aria-label="Search results">
+      <ul v-if="results.length" :aria-label="t('results')">
         <li v-for="item in results" :key="`${item.mediaType}:${item.id}`">
           <RouterLink
             :to="{ name: 'media-details', params: { type: item.mediaType, id: item.id } }"
@@ -140,8 +141,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
             <span v-else class="h-13 w-9 shrink-0 rounded bg-gray-100 dark:bg-gray-800" />
             <span class="min-w-0">
               <span class="block truncate text-sm font-medium text-gray-950 dark:text-white">{{ item.title }}</span>
-              <span class="block text-xs text-gray-600 dark:text-gray-400">{{ item.mediaType === 'movie' ? 'Movie' : 'Series' }}</span>
-              <span class="block text-xs text-gray-600 dark:text-gray-400">{{ item.date?.slice(0, 4) || 'Unknown year' }}</span>
+              <span class="block text-xs text-gray-600 dark:text-gray-400">{{ t(item.mediaType) }}</span>
+              <span class="block text-xs text-gray-600 dark:text-gray-400">{{ item.date?.slice(0, 4) || t('unknownYear') }}</span>
             </span>
           </RouterLink>
         </li>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 import { clampWatchedEpisodeCount } from '@/domain/tvProgress'
@@ -30,10 +31,10 @@ const normalizedValue = computed(() =>
 )
 
 const accessibleProgressName = computed(() =>
-  props.label ? `${props.label} watched episode count` : 'watched episode count',
+  props.label ? t('seasonWatchedEpisodes', { season: props.label }) : t('watchedEpisodes'),
 )
 
-const progressLabel = computed(() => props.label ?? 'Episodes')
+const progressLabel = computed(() => props.label ?? t('episodes'))
 const totalLabel = computed(() => (props.total === null ? '' : `/${props.total}`))
 
 const progressWidth = computed(() => {
@@ -158,7 +159,7 @@ watch(progressLabel, () => void nextTick(updateLabelTruncation))
     <div class="flex shrink-0 items-center gap-0.5">
       <button
         type="button"
-        :aria-label="`Decrease ${accessibleProgressName}`"
+        :aria-label="t('decreaseProgress', { label: accessibleProgressName })"
         class="flex size-6 items-center justify-center rounded text-sm text-gray-600 hover:bg-gray-100 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
         :disabled="decrementDisabled"
         @click="decrement"
@@ -192,7 +193,7 @@ watch(progressLabel, () => void nextTick(updateLabelTruncation))
           v-else
           ref="editButton"
           type="button"
-          :aria-label="`Edit ${accessibleProgressName}`"
+          :aria-label="t('editProgress', { label: accessibleProgressName })"
           class="rounded px-0.5 py-0.5 tabular-nums hover:bg-gray-100 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-gray-800 dark:hover:text-white"
           :class="active ? 'font-medium text-gray-950 dark:text-white' : ''"
           :disabled="disabled"
@@ -204,7 +205,7 @@ watch(progressLabel, () => void nextTick(updateLabelTruncation))
 
       <button
         type="button"
-        :aria-label="`Increase ${accessibleProgressName}`"
+        :aria-label="t('increaseProgress', { label: accessibleProgressName })"
         class="flex size-6 items-center justify-center rounded text-sm text-gray-600 hover:bg-gray-100 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
         :disabled="incrementDisabled"
         @click="increment"

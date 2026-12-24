@@ -1,3 +1,5 @@
+import { locale } from '@/i18n'
+
 export function formatTmdbRating(
   rating: number | null | undefined,
   voteCount: number | undefined,
@@ -14,5 +16,5 @@ export function formatTmdbRating(
     return null
   }
 
-  return rating.toFixed(1)
+  return new Intl.NumberFormat(locale.value, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rating)
 }

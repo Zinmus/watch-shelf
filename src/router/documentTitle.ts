@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import type { MediaType } from '@/types/media'
 
 export const DEFAULT_DOCUMENT_TITLE = 'WatchShelf'
@@ -7,7 +8,5 @@ export function setDocumentTitle(title = DEFAULT_DOCUMENT_TITLE) {
 }
 
 export function setMediaDocumentTitle(title: string, mediaType: MediaType) {
-  const mediaLabel = mediaType === 'movie' ? 'Movie' : 'Series'
-
-  setDocumentTitle(`${title} / ${mediaLabel}`)
+  setDocumentTitle(`${title} / ${t(mediaType)}`)
 }

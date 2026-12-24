@@ -11,7 +11,7 @@ const signInUrl = new URL('sign-in', new URL(import.meta.env.BASE_URL, location.
 const returnPathKey = 'watch-shelf:google-return'
 const account = shallowRef<LibraryAccount | null>(null)
 const authLoading = ref(true)
-let authError = ''
+let authError: 'completeSignInError' | 'restoreSessionError' | null = null
 let accountController: AbortController | undefined
 
 function updateAccount(userId?: string) {
@@ -60,8 +60,8 @@ async function initializeAuth() {
   } catch {
     authError =
       location.pathname === signInUrl.pathname
-        ? 'Could not complete sign-in. Please try again.'
-        : 'Could not restore your session. Please sign in again.'
+        ? 'completeSignInError'
+        : 'restoreSessionError'
   } finally {
     authLoading.value = false
   }
@@ -71,7 +71,7 @@ export const authReady = initializeAuth()
 
 export function takeAuthError() {
   const message = authError
-  authError = ''
+  authError = null
   return message
 }
 

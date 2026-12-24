@@ -47,17 +47,3 @@ export function normalizeReleaseStatus(
 ): ReleaseStatus | null {
   return (mediaType === 'tv' ? TV_RELEASE_STATUSES[status] : MOVIE_RELEASE_STATUSES[status]) ?? null
 }
-
-export function getReleaseStatusLabel(status: ReleaseStatus) {
-  const labels: Record<ReleaseStatus, string> = {
-    announced: 'Announced',
-    upcoming: 'Upcoming',
-    'on-air': 'On Air',
-    finished: 'Finished',
-    released: 'Released',
-    canceled: 'Canceled',
-    pilot: 'Pilot',
-  }
-
-  return labels[status]
-}

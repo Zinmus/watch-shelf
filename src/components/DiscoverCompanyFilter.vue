@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, ref, watch } from 'vue'
 
 import { searchCompanies } from '@/api/tmdb'
@@ -51,16 +52,16 @@ function toggle(company: CompanyOption) {
 <template>
   <details class="min-w-0 rounded-lg border border-gray-200 dark:border-gray-700">
     <summary class="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-      Production companies<span v-if="selected.length"> ({{ selected.length }})</span>
+      {{ t('productionCompanies') }}<span v-if="selected.length"> ({{ selected.length }})</span>
     </summary>
     <div class="space-y-2 px-3 pb-3">
       <label class="block">
-        <span class="sr-only">Search production companies</span>
+        <span class="sr-only">{{ t('searchProductionCompanies') }}</span>
         <input
           v-model="query"
           type="search"
           maxlength="100"
-          placeholder="Search companies"
+          :placeholder="t('searchCompanies')"
           :class="fieldClass"
           @keydown.enter.prevent
         />
@@ -75,9 +76,9 @@ function toggle(company: CompanyOption) {
           {{ company.name }}
         </label>
       </div>
-      <p v-if="loading" role="status" class="text-xs text-gray-500 dark:text-gray-400">Searching…</p>
-      <p v-else-if="failed" role="alert" class="text-xs text-red-600 dark:text-red-400">Company search failed.</p>
-      <p v-else-if="searched && !results.length" role="status" class="text-xs text-gray-500 dark:text-gray-400">No companies found.</p>
+      <p v-if="loading" role="status" class="text-xs text-gray-500 dark:text-gray-400">{{ t('searching') }}</p>
+      <p v-else-if="failed" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ t('companyError') }}</p>
+      <p v-else-if="searched && !results.length" role="status" class="text-xs text-gray-500 dark:text-gray-400">{{ t('noCompanies') }}</p>
     </div>
   </details>
 </template>

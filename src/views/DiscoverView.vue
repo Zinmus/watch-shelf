@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { t, locale, type MessageKey } from '@/i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { getGenres, getMovies, getTrending, getTvShows } from '@/api/tmdb'
@@ -11,7 +12,7 @@ import { readDiscoverFilters, writeDiscoverFilters } from '@/domain/discoverSess
 import { signInRoute } from '@/router/signInRoute'
 import type { DiscoverFilters, Genre, MediaItem, MediaType } from '@/types/media'
 
-const props = defineProps<{ heading: string; mediaType?: MediaType }>()
+const props = defineProps<{ heading: MessageKey; mediaType?: MediaType }>()
 const savedFilters: DiscoverFilters = props.mediaType
   ? readDiscoverFilters(props.mediaType)
   : { sortBy: 'popularity' }
@@ -31,7 +32,7 @@ const currentPage = ref(1)
 const hasMore = ref(true)
 const needsMore = ref(false)
 const loading = ref(false)
-const error = ref<string | null>(null)
+const error = ref(false)
 const appliedFilters = ref(savedFilters)
 const loadMoreTrigger = ref<HTMLElement | null>(null)
 
@@ -65,7 +66,7 @@ async function loadMedia() {
 
   try {
     loading.value = true
-    error.value = null
+    error.value = false
 
     if (type && libraryOnly.value) {
       const results = await getLibraryDiscoverResults(type, libraryIds.value, filters, signal)
@@ -96,7 +97,7 @@ async function loadMedia() {
   } catch (err) {
     if (signal.aborted) return
     console.error(err)
-    error.value = 'Failed to load media.'
+    error.value = true
   } finally {
     if (activeRequest === controller) {
       controller.abort()
@@ -113,26 +114,32 @@ function resetAndLoad() {
   currentPage.value = 1
   hasMore.value = true
   needsMore.value = false
-  error.value = null
+  error.value = false
   loading.value = false
   void loadMedia()
 }
 
-async function loadGenres() {
+watch(locale, async (_current, _previous, onCleanup) => {
   if (!props.mediaType) return
 
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
   try {
-    genres.value = await getGenres(props.mediaType)
+    const localizedGenres = await getGenres(props.mediaType, controller.signal)
+    if (!controller.signal.aborted) genres.value = localizedGenres
   } catch (err) {
-    console.error('Failed to load genres:', err)
+    if (!controller.signal.aborted) {
+      genres.value = []
+      console.error('Failed to load genres:', err)
+    }
   }
-}
+}, { immediate: true })
 
 function applyFilters(filters: DiscoverFilters) {
   appliedFilters.value = filters
 }
 
-watch([appliedFilters, librarySelectionKey], resetAndLoad)
+watch([appliedFilters, librarySelectionKey, locale], resetAndLoad)
 
 watch(loadMoreTrigger, (trigger, _previous, onCleanup) => {
   if (!trigger) return
@@ -145,7 +152,6 @@ watch(loadMoreTrigger, (trigger, _previous, onCleanup) => {
 }, { flush: 'post' })
 
 onMounted(() => {
-  void loadGenres()
   void loadMedia()
 })
 
@@ -157,7 +163,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="mx-auto max-w-7xl px-4 py-8">
-    <h1 class="mb-6 text-3xl font-bold text-gray-950 dark:text-white">{{ heading }}</h1>
+    <h1 class="mb-6 text-3xl font-bold text-gray-950 dark:text-white">{{ t(heading) }}</h1>
 
     <div :class="{ 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]': mediaType }">
       <DiscoverFiltersPanel
@@ -172,13 +178,12 @@ onBeforeUnmount(() => {
 
       <div class="min-w-0" :class="{ 'lg:col-start-1 lg:row-start-1': mediaType }">
         <div v-if="libraryError" class="mb-4 space-y-1 text-sm">
-          <p role="alert" class="text-red-600 dark:text-red-400">Failed to load your library statuses.</p>
-          <button type="button" class="font-medium underline" @click="refreshLibrary">Try again</button>
+          <p role="alert" class="text-red-600 dark:text-red-400">{{ t('libraryStatusesError') }}</p>
+          <button type="button" class="font-medium underline" @click="refreshLibrary">{{ t('retry') }}</button>
         </div>
 
         <p v-if="libraryOnly && !account && !authLoading" class="py-12 text-center text-gray-500 dark:text-gray-400">
-          <RouterLink :to="signInRoute($route.fullPath)" class="underline">Sign in</RouterLink>
-          to see results from your Library.
+          <RouterLink :to="signInRoute($route.fullPath)" class="underline">{{ t('signInForResults') }}</RouterLink>
         </p>
 
         <div
@@ -195,21 +200,21 @@ onBeforeUnmount(() => {
         </div>
 
         <p v-if="!loading && !error && !hasMore && items.length === 0" class="py-12 text-center text-gray-500 dark:text-gray-400">
-          No results found.
+          {{ t('noResults') }}
         </p>
 
         <div v-if="!loading && !error && hasMore && !needsMore && !libraryOnly" ref="loadMoreTrigger" class="h-1" />
-        <p v-if="loading || waitingForLibrary" role="status" class="py-6 text-center text-gray-500 dark:text-gray-400">Loading...</p>
+        <p v-if="loading || waitingForLibrary" role="status" class="py-6 text-center text-gray-500 dark:text-gray-400">{{ t('loading') }}</p>
         <div v-else-if="error" class="py-6 text-center text-red-600 dark:text-red-400">
-          <p role="alert">{{ error }}</p>
-          <button type="button" class="mt-2 text-sm font-medium underline" @click="loadMedia">Try again</button>
+          <p role="alert">{{ t('mediaError') }}</p>
+          <button type="button" class="mt-2 text-sm font-medium underline" @click="loadMedia">{{ t('retry') }}</button>
         </div>
         <div v-else-if="needsMore" class="space-y-2 py-6 text-center text-gray-500 dark:text-gray-400">
-          <p v-if="!items.length">No matches on the pages searched so far.</p>
-          <button type="button" class="text-sm font-medium underline" @click="loadMedia">Search more titles</button>
+          <p v-if="!items.length">{{ t('noMatchesYet') }}</p>
+          <button type="button" class="text-sm font-medium underline" @click="loadMedia">{{ t('searchMore') }}</button>
         </div>
         <p v-else-if="!hasMore && items.length > 0 && !libraryOnly" class="py-6 text-center text-gray-500 dark:text-gray-400">
-          No more results.
+          {{ t('noMoreResults') }}
         </p>
       </div>
     </div>

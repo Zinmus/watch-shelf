@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale, type MessageKey } from '@/i18n'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -43,9 +44,9 @@ const libraryEntry = ref<LibraryEntry | null>(null)
 const loading = ref(false)
 const libraryLoading = ref(false)
 const savingLibrary = ref(false)
-const error = ref<string | null>(null)
+const error = ref<MessageKey | null>(null)
 const libraryLoadError = ref(false)
-const writeError = shallowRef<{ message: string; retry: () => void } | null>(null)
+const writeError = shallowRef<{ message: MessageKey; retry: () => void } | null>(null)
 
 const totalMainEpisodeCount = computed(() =>
   media.value?.mediaType === 'tv'
@@ -86,6 +87,7 @@ const showTvProgress = computed(
 )
 
 let mediaVersion = 0
+let mediaRequest: AbortController | undefined
 let libraryVersion = 0
 let refreshAfterSave = false
 let refreshEpisodeTotal = true
@@ -95,7 +97,7 @@ function isMediaType(value: string): value is MediaType {
 }
 
 function getYear(date: string) {
-  return date ? date.slice(0, 4) : 'Unknown'
+  return date ? date.slice(0, 4) : t('unknownYear')
 }
 
 function goBack() {
@@ -114,23 +116,26 @@ function getLibraryEntryInput(title: MediaDetails): LibraryEntryInput {
     : { ...details, mediaType: 'movie' }
 }
 
-async function loadMedia() {
+async function loadMedia(refreshTranslation = false) {
   const version = ++mediaVersion
   const type = String(route.params.type)
   const id = Number(route.params.id)
 
-  media.value = null
+  mediaRequest?.abort()
+  if (!refreshTranslation) media.value = null
   error.value = null
   loading.value = false
 
   if (!isMediaType(type) || !Number.isSafeInteger(id) || id <= 0) {
-    error.value = 'Invalid media URL.'
+    error.value = 'invalidMediaUrl'
     return
   }
 
+  const controller = new AbortController()
+  mediaRequest = controller
   loading.value = true
   try {
-    const title = await (type === 'movie' ? getMovie(id) : getTvShow(id))
+    const title = await (type === 'movie' ? getMovie(id, controller.signal) : getTvShow(id, controller.signal))
     if (version === mediaVersion) {
       media.value = title
       setMediaDocumentTitle(title.title, title.mediaType)
@@ -138,7 +143,7 @@ async function loadMedia() {
   } catch (cause) {
     if (version === mediaVersion) {
       console.error(cause)
-      error.value = 'Failed to load media details.'
+      error.value = 'detailsError'
     }
   } finally {
     if (version === mediaVersion) loading.value = false
@@ -179,7 +184,7 @@ async function refreshLibrary() {
 
 async function changeLibraryEntry(
   change: (current: LibraryAccount) => Promise<LibraryEntry | null>,
-  errorMessage: string,
+  errorMessage: MessageKey,
 ) {
   const current = account.value
   if (!current || savingLibrary.value || libraryLoading.value) return
@@ -217,7 +222,7 @@ function handleStatusChange(status: LibraryStatus) {
   const adding = !libraryEntry.value
   void changeLibraryEntry(
     (current) => saveLibraryEntry(current, input, status, adding),
-    "Failed to update this title's library state.",
+    'updateLibraryError',
   )
 }
 
@@ -226,14 +231,14 @@ function handleRemove() {
   if (!entry || savingLibrary.value) return
 
   const message = entry.mediaType === 'tv'
-    ? 'Remove this title and delete its episode progress?'
-    : 'Remove this title from your library?'
-  if (!window.confirm(message)) return
+    ? 'confirmRemoveSeries'
+    : 'confirmRemove'
+  if (!window.confirm(t(message))) return
 
   void changeLibraryEntry(async (current) => {
     await removeLibraryEntry(current, entry.mediaType, entry.tmdbId)
     return null
-  }, 'Failed to remove this title from your library.')
+  }, 'removeError')
 }
 
 function updateProgress(requestedCount: number) {
@@ -245,7 +250,7 @@ function updateProgress(requestedCount: number) {
 
   void changeLibraryEntry(
     (current) => updateTvLibraryProgress(current, entry.tmdbId, nextCount),
-    'Failed to update episode progress.',
+    'progressError',
   )
 }
 
@@ -263,8 +268,12 @@ function updateSeasonProgress(seasonNumber: number, requestedCount: number) {
   )
 }
 
-watch(() => [route.params.type, route.params.id], loadMedia, { immediate: true })
-watch([media, account], () => {
+watch(() => [route.params.type, route.params.id], () => void loadMedia(), { immediate: true })
+watch(locale, () => {
+  if (media.value) setMediaDocumentTitle(media.value.title, media.value.mediaType)
+  void loadMedia(true)
+}, { flush: 'sync' })
+watch([() => media.value?.id, () => media.value?.mediaType, account], () => {
   libraryEntry.value = null
   libraryLoading.value = false
   savingLibrary.value = false
@@ -276,6 +285,7 @@ watch([media, account], () => {
 }, { flush: 'sync' })
 useVisibleRefresh(refreshLibrary)
 onScopeDispose(() => {
+  mediaRequest?.abort()
   mediaVersion++
   libraryVersion++
 })
@@ -283,10 +293,10 @@ onScopeDispose(() => {
 
 <template>
   <main>
-    <p v-if="loading" class="py-12 text-center text-gray-500 dark:text-gray-400">Loading...</p>
+    <p v-if="loading" class="py-12 text-center text-gray-500 dark:text-gray-400">{{ t('loading') }}</p>
 
     <p v-else-if="error" class="py-12 text-center text-red-600 dark:text-red-400">
-      {{ error }}
+      {{ t(error) }}
     </p>
 
     <div v-else-if="media" class="mx-auto max-w-5xl px-4 py-6 sm:py-8">
@@ -296,7 +306,7 @@ onScopeDispose(() => {
           class="mb-4 inline-block cursor-pointer text-sm text-gray-500 hover:text-black dark:text-gray-400 dark:hover:text-white"
           @click="goBack"
         >
-          &larr; Back
+          &larr; {{ t('back') }}
         </button>
 
         <h1 class="text-3xl font-bold wrap-anywhere text-gray-950 dark:text-white sm:text-4xl">
@@ -316,14 +326,14 @@ onScopeDispose(() => {
           />
 
           <div v-else class="flex aspect-[2/3] items-center justify-center rounded-lg bg-gray-200 text-gray-600 dark:bg-gray-800 dark:text-gray-400">
-            No poster
+            {{ t('noPoster') }}
           </div>
 
           <section class="mt-3 space-y-2">
-            <p v-if="authLoading || libraryLoading" role="status" class="text-sm text-gray-500 dark:text-gray-400">Loading library status...</p>
+            <p v-if="authLoading || libraryLoading" role="status" class="text-sm text-gray-500 dark:text-gray-400">{{ t('loadingLibraryStatus') }}</p>
             <div v-else-if="libraryLoadError" class="space-y-1 text-sm">
-              <p role="alert" class="text-red-600 dark:text-red-400">Failed to load this title's library state.</p>
-              <button type="button" class="font-medium underline" @click="refreshLibrary">Try loading again</button>
+              <p role="alert" class="text-red-600 dark:text-red-400">{{ t('loadLibraryStateError') }}</p>
+              <button type="button" class="font-medium underline" @click="refreshLibrary">{{ t('retry') }}</button>
             </div>
 
             <template v-else>
@@ -352,12 +362,12 @@ onScopeDispose(() => {
                 />
               </div>
 
-              <p v-if="savingLibrary" role="status" class="text-sm text-gray-600 dark:text-gray-400">Saving library changes...</p>
+              <p v-if="savingLibrary" role="status" class="text-sm text-gray-600 dark:text-gray-400">{{ t('savingLibrary') }}</p>
             </template>
 
             <div v-if="writeError" class="space-y-1 text-sm">
-              <p role="alert" class="text-red-600 dark:text-red-400">{{ writeError.message }}</p>
-              <button type="button" class="font-medium underline disabled:opacity-50" :disabled="savingLibrary || libraryLoading" @click="writeError.retry">Retry change</button>
+              <p role="alert" class="text-red-600 dark:text-red-400">{{ t(writeError.message) }}</p>
+              <button type="button" class="font-medium underline disabled:opacity-50" :disabled="savingLibrary || libraryLoading" @click="writeError.retry">{{ t('retryChange') }}</button>
             </div>
           </section>
         </div>
@@ -373,33 +383,33 @@ onScopeDispose(() => {
               id="information-heading"
               class="text-xl font-semibold text-gray-950 dark:text-gray-100"
             >
-              Information
+              {{ t('information') }}
             </h2>
 
             <dl
               class="mt-2 divide-y divide-gray-200 text-sm text-gray-800 dark:divide-gray-800 dark:text-gray-200"
             >
-              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
-                <dt class="text-gray-500 dark:text-gray-400">Type</dt>
-                <dd>{{ media.mediaType === 'movie' ? 'Movie' : 'Series' }}</dd>
+              <div class="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('type') }}</dt>
+                <dd>{{ t(media.mediaType) }}</dd>
               </div>
-              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
-                <dt class="text-gray-500 dark:text-gray-400">Year</dt>
+              <div class="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('year') }}</dt>
                 <dd>{{ getYear(media.date) }}</dd>
               </div>
-              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
-                <dt class="text-gray-500 dark:text-gray-400">Status</dt>
+              <div class="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('status') }}</dt>
                 <dd class="wrap-anywhere">
                   <ReleaseStatusBadge v-if="releaseStatus" :status="releaseStatus" />
-                  <template v-else>{{ media.status || 'Unknown' }}</template>
+                  <template v-else>{{ t('unknown') }}</template>
                 </dd>
               </div>
-              <div v-if="episodeTotal !== null" class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-2">
-                <dt class="text-gray-500 dark:text-gray-400">Episodes</dt>
+              <div v-if="episodeTotal !== null" class="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('episodes') }}</dt>
                 <dd>{{ episodeTotal }}</dd>
               </div>
-              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 pt-2">
-                <dt class="text-gray-500 dark:text-gray-400">Genres</dt>
+              <div class="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 pt-2">
+                <dt class="text-gray-500 dark:text-gray-400">{{ t('genres') }}</dt>
                 <dd v-if="media.genres.length" class="flex flex-wrap gap-x-1 gap-y-0.5">
                   <span
                     v-for="(genre, index) in media.genres"
@@ -409,7 +419,7 @@ onScopeDispose(() => {
                     {{ genre.name }}{{ index < media.genres.length - 1 ? ',' : '' }}
                   </span>
                 </dd>
-                <dd v-else>Unknown</dd>
+                <dd v-else>{{ t('unknown') }}</dd>
               </div>
             </dl>
           </section>
@@ -420,7 +430,7 @@ onScopeDispose(() => {
           >
             <section v-if="tmdbRating !== null" aria-labelledby="tmdb-rating-heading">
               <h2 id="tmdb-rating-heading" class="text-xl font-semibold text-gray-950 dark:text-gray-100">
-                TMDB Rating
+                {{ t('tmdbRating') }}
               </h2>
               <p class="mt-2 text-sm text-gray-500 tabular-nums dark:text-gray-400">
                 <span class="text-3xl font-semibold text-gray-950 dark:text-gray-100">
@@ -438,11 +448,11 @@ onScopeDispose(() => {
 
           <section aria-labelledby="overview-heading" class="lg:col-span-2">
             <h2 id="overview-heading" class="text-xl font-semibold text-gray-950 dark:text-gray-100">
-              Overview
+              {{ t('overview') }}
             </h2>
 
             <p class="mt-3 leading-7 wrap-anywhere text-gray-700 dark:text-gray-300">
-              {{ media.overview?.trim() || 'No overview available.' }}
+              {{ media.overview?.trim() || t('noOverview') }}
             </p>
           </section>
         </div>

@@ -8,6 +8,7 @@ import type {
   TvShowDetails,
 } from '@/types/media'
 import type { TvSeasonSummary } from '@/types/tv'
+import { languages, locale } from '@/i18n'
 import { TV_DISCOVER_STATUS_CODES } from '@/domain/releaseStatus'
 
 const BASE_URL = '/api/tmdb'
@@ -31,6 +32,7 @@ interface RatingResponse {
 interface MovieResponse extends RatingResponse {
   id: number
   title: string
+  original_title?: string
   overview: string
 
   poster_path: string | null
@@ -40,6 +42,7 @@ interface MovieResponse extends RatingResponse {
 interface TvShowResponse extends RatingResponse {
   id: number
   name: string
+  original_name?: string
   overview: string
 
   poster_path: string | null
@@ -92,6 +95,8 @@ async function request<T>(
 ): Promise<T> {
   const url = new URL(`${BASE_URL}${endpoint}`, window.location.origin)
 
+  if (endpoint !== '/companies') url.searchParams.set('language', languages[locale.value].tmdb)
+
   Object.entries(params).forEach(([key, value]) => {
     url.searchParams.set(key, String(value))
   })
@@ -115,7 +120,7 @@ function normalizeMovie(movie: MovieResponse): MediaItem {
     id: movie.id,
     mediaType: 'movie',
 
-    title: movie.title,
+    title: movie.title?.trim() || movie.original_title || '',
     overview: movie.overview,
 
     posterPath: movie.poster_path,
@@ -130,7 +135,7 @@ function normalizeTvShow(show: TvShowResponse): MediaItem {
     id: show.id,
     mediaType: 'tv',
 
-    title: show.name,
+    title: show.name?.trim() || show.original_name || '',
     overview: show.overview,
 
     posterPath: show.poster_path,
@@ -204,10 +209,10 @@ function buildDiscoverParams(
   return params
 }
 
-export async function getGenres(mediaType: MediaType): Promise<Genre[]> {
+export async function getGenres(mediaType: MediaType, signal?: AbortSignal): Promise<Genre[]> {
   const data = await request<GenreListResponse>('/genres', {
     type: mediaType,
-  })
+  }, signal)
 
   return data.genres
 }

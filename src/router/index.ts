@@ -1,15 +1,17 @@
+import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { authReady, useAuth } from '@/data/auth'
 import DiscoverView from '@/views/DiscoverView.vue'
 import LibraryView from '@/views/LibraryView.vue'
 import MediaDetailsView from '@/views/MediaDetailsView.vue'
-import { DEFAULT_DOCUMENT_TITLE, setDocumentTitle } from '@/router/documentTitle'
+import { locale, t, type MessageKey } from '@/i18n'
+import { setDocumentTitle } from '@/router/documentTitle'
 import { signInRoute } from '@/router/signInRoute'
 
 declare module 'vue-router' {
   interface RouteMeta {
-    title?: string
+    title?: MessageKey
   }
 }
 
@@ -21,46 +23,44 @@ const router = createRouter({
       path: '/',
       name: 'home',
       component: DiscoverView,
-      props: { heading: 'Trending' },
-      meta: { title: DEFAULT_DOCUMENT_TITLE },
+      props: { heading: 'trending' },
     },
     {
       path: '/movies',
       name: 'movies',
       component: DiscoverView,
-      props: { heading: 'Movies', mediaType: 'movie' },
-      meta: { title: 'Movies' },
+      props: { heading: 'movies', mediaType: 'movie' },
+      meta: { title: 'movies' },
     },
     {
       path: '/series',
       name: 'series',
       component: DiscoverView,
-      props: { heading: 'Series', mediaType: 'tv' },
-      meta: { title: 'Series' },
+      props: { heading: 'series', mediaType: 'tv' },
+      meta: { title: 'series' },
     },
     {
       path: '/library',
       name: 'library',
       component: LibraryView,
-      meta: { title: 'Library' },
+      meta: { title: 'library' },
     },
     {
       path: '/sign-in',
       name: 'sign-in',
       component: () => import('@/views/SignInView.vue'),
-      meta: { title: 'Sign in' },
+      meta: { title: 'signIn' },
     },
     {
       path: '/privacy',
       name: 'privacy',
       component: () => import('@/views/PrivacyView.vue'),
-      meta: { title: 'Privacy Policy | WatchShelf' },
+      meta: { title: 'privacy' },
     },
     {
       path: '/title/:type/:id',
       name: 'media-details',
       component: MediaDetailsView,
-      meta: { title: DEFAULT_DOCUMENT_TITLE },
     },
   ],
 
@@ -78,8 +78,18 @@ router.beforeEach(async (to) => {
   }
 })
 
-router.afterEach((to) => {
-  setDocumentTitle(to.meta.title)
+function updateRouteTitle(to: typeof router.currentRoute.value) {
+  if (to.meta.title === 'privacy') {
+    setDocumentTitle(`${t('privacy')} | WatchShelf`)
+  } else {
+    setDocumentTitle(to.meta.title ? t(to.meta.title) : undefined)
+  }
+}
+
+router.afterEach(updateRouteTitle)
+watch(locale, () => {
+  const route = router.currentRoute.value
+  if (route.name !== 'media-details') updateRouteTitle(route)
 })
 
 export default router

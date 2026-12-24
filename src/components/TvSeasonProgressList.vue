@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import TvProgressControl from '@/components/TvProgressControl.vue'
 
 import type { SeasonProgress } from '@/domain/tvProgress'
@@ -13,7 +14,7 @@ const emit = defineEmits<{
 }>()
 
 function getSeasonLabel(season: SeasonProgress) {
-  return season.name.trim() || `Season ${season.seasonNumber}`
+  return season.name.trim() || t('season', { number: season.seasonNumber })
 }
 </script>
 
@@ -23,7 +24,7 @@ function getSeasonLabel(season: SeasonProgress) {
       id="seasons-heading"
       class="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
     >
-      Seasons
+      {{ t('seasons') }}
     </h2>
 
     <ul class="divide-y divide-gray-200 dark:divide-gray-800">

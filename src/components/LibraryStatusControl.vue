@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue'
 
 import { isTvLibraryStatusAvailable } from '@/domain/tvLibraryState'
@@ -17,10 +18,10 @@ const emit = defineEmits<{
   remove: []
 }>()
 
-const STATUS_OPTIONS: { value: LibraryStatus; label: string; icon: string }[] = [
-  { value: 'planned', label: 'Planned', icon: 'M6 4h12v16l-6-4-6 4z' },
-  { value: 'watching', label: 'Watching', icon: 'm8 5 12 7-12 7z' },
-  { value: 'completed', label: 'Completed', icon: 'm5 12 4 4L19 6' },
+const STATUS_OPTIONS: { value: LibraryStatus; icon: string }[] = [
+  { value: 'planned', icon: 'M6 4h12v16l-6-4-6 4z' },
+  { value: 'watching', icon: 'm8 5 12 7-12 7z' },
+  { value: 'completed', icon: 'm5 12 4 4L19 6' },
 ]
 const ADD_ICON = 'M12 5v14M5 12h14'
 
@@ -113,7 +114,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
       <button
         type="button"
         class="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-l-lg px-2.5 text-left hover:bg-gray-100 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-inset aria-disabled:cursor-wait aria-disabled:opacity-50 dark:hover:bg-gray-800"
-        :aria-label="current ? `Library status: ${current.label}` : 'Add to Library'"
+        :aria-label="current ? t('currentLibraryStatus', { status: t(current.value) }) : t('addToLibrary')"
         :aria-disabled="disabled || undefined"
         :aria-controls="status ? menuId : undefined"
         :aria-expanded="status ? open : undefined"
@@ -122,13 +123,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
         <svg aria-hidden="true" class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path :d="current?.icon ?? ADD_ICON" />
         </svg>
-        {{ current?.label ?? 'Add to Library' }}
+        {{ current ? t(current.value) : t('addToLibrary') }}
       </button>
 
       <button
         type="button"
         class="flex h-10 w-10 shrink-0 items-center justify-center rounded-r-lg border-l border-gray-200 hover:bg-gray-100 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-inset aria-disabled:cursor-wait aria-disabled:opacity-50 dark:border-gray-700 dark:hover:bg-gray-800"
-        aria-label="Choose library status"
+        :aria-label="t('chooseLibraryStatus')"
         :aria-disabled="disabled || undefined"
         :aria-expanded="open"
         :aria-controls="menuId"
@@ -153,7 +154,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
             <svg aria-hidden="true" class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path :d="option.icon" />
             </svg>
-            {{ option.label }}
+            {{ t(option.value) }}
           </button>
         </li>
         <li v-if="status" class="mt-1 border-t border-gray-200 pt-1 dark:border-gray-700">
@@ -166,7 +167,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
             <svg aria-hidden="true" class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
             </svg>
-            Remove from Library
+            {{ t('removeFromLibrary') }}
           </button>
         </li>
       </ul>

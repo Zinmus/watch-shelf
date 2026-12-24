@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -43,14 +44,14 @@ watch(account, (current) => {
             id="credits-heading"
             class="text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-400"
           >
-            Credits
+            {{ t('credits') }}
           </h2>
 
           <a
             href="https://www.themoviedb.org/"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="Visit The Movie Database (opens in a new tab)"
+            :aria-label="t('visitTmdb')"
             class="w-fit shrink-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900 dark:focus-visible:outline-gray-300"
           >
             <img
@@ -61,7 +62,7 @@ watch(account, (current) => {
           </a>
 
           <p class="text-xs leading-5 text-gray-600 dark:text-gray-400">
-            This product uses the TMDB API but is not endorsed or certified by TMDB.
+            {{ t('tmdbCredit') }}
           </p>
         </section>
 
@@ -69,7 +70,7 @@ watch(account, (current) => {
           :to="{ name: 'privacy' }"
           class="w-fit shrink-0 rounded-sm py-1 text-sm font-medium text-gray-700 underline underline-offset-4 hover:text-gray-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900 dark:text-gray-300 dark:hover:text-white dark:focus-visible:outline-gray-300"
         >
-          Privacy Policy
+          {{ t('privacy') }}
         </RouterLink>
       </div>
     </footer>

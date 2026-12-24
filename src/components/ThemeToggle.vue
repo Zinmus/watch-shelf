@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
 
 import { useTheme } from '@/composables/useTheme'
@@ -6,7 +7,7 @@ import { useTheme } from '@/composables/useTheme'
 const { theme, toggleTheme } = useTheme()
 
 const label = computed(() =>
-  theme.value === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+  t(theme.value === 'dark' ? 'lightTheme' : 'darkTheme'),
 )
 </script>
 

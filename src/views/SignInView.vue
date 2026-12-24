@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { t, type MessageKey } from '@/i18n'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -9,7 +10,7 @@ const route = useRoute()
 const router = useRouter()
 const { account, authLoading } = useAuth()
 const pending = ref(false)
-const error = ref('')
+const error = ref<MessageKey | null>(null)
 
 function destination() {
   const path = route.query.next
@@ -50,12 +51,12 @@ onUnmounted(() => {
 
 async function continueWithGoogle() {
   if (!supabase || pending.value) return
-  error.value = ''
+  error.value = null
   pending.value = true
   try {
     await signInWithGoogle(destination())
   } catch {
-    error.value = 'Could not start Google sign-in. Please try again.'
+    error.value = 'startGoogleError'
     pending.value = false
   }
 }
@@ -66,21 +67,21 @@ async function continueWithGoogle() {
     <section
       class="space-y-5 rounded-xl border border-gray-200 bg-white p-6 sm:p-8 dark:border-gray-800 dark:bg-gray-900"
     >
-      <h1 class="text-2xl font-bold tracking-tight text-gray-950 dark:text-white">Sign in</h1>
+      <h1 class="text-2xl font-bold tracking-tight text-gray-950 dark:text-white">{{ t('signIn') }}</h1>
       <p
         v-if="authLoading || account"
         role="status"
         class="text-sm text-gray-600 dark:text-gray-400"
       >
-        {{ account ? 'Opening WatchShelf...' : 'Checking your session...' }}
+        {{ t(account ? 'openingApp' : 'checkingSession') }}
       </p>
       <p v-else-if="!supabase" role="alert" class="text-sm text-red-700 dark:text-red-300">
-        Sign-in is unavailable because Supabase is not configured.
+        {{ t('signInUnavailable') }}
       </p>
       <template v-else>
-        <p v-if="error" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ error }}</p>
+        <p v-if="error" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ t(error) }}</p>
         <p class="text-sm text-gray-600 dark:text-gray-400">
-          Sign in to save titles and sync your library across devices.
+          {{ t('signInHint') }}
         </p>
         <button
           type="button"
@@ -88,7 +89,7 @@ async function continueWithGoogle() {
           :disabled="pending"
           @click="continueWithGoogle"
         >
-          {{ pending ? 'Opening Google...' : 'Continue with Google' }}
+          {{ t(pending ? 'openingGoogle' : 'continueGoogle') }}
         </button>
       </template>
     </section>

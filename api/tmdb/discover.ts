@@ -4,6 +4,7 @@ import {
   getSearchParams,
   parseDiscoverSort,
   parseGenreId,
+  parseLanguage,
   parseIntegerList,
   parseMediaType,
   parsePage,
@@ -17,6 +18,7 @@ export default {
       const searchParams = getSearchParams(request, [
         'type',
         'page',
+        'language',
         'sort',
         'genreId',
         'genreIds',
@@ -40,6 +42,7 @@ export default {
       const dateField = mediaType === 'movie' ? 'primary_release_date' : 'first_air_date'
       const tmdbParams: Record<string, string | number | boolean> = {
         include_adult: false,
+        language: parseLanguage(searchParams),
         page,
         sort_by:
           sort === 'rating'

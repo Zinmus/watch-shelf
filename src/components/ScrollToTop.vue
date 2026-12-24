@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { t } from '@/i18n'
 import { onMounted, onUnmounted, ref } from 'vue'
 
 const visible = ref(false)
@@ -23,7 +24,7 @@ onUnmounted(() => window.removeEventListener('scroll', updateVisibility))
   <button
     v-if="visible"
     type="button"
-    aria-label="Scroll to top"
+    :aria-label="t('scrollTop')"
     class="fixed right-6 bottom-6 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-gray-950 text-xl text-white shadow-lg transition hover:scale-105 dark:bg-gray-100 dark:text-gray-950 dark:shadow-black/30"
     @click="scrollToTop"
   >

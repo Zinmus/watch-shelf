@@ -1,7 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
-
-import { getReleaseStatusLabel } from '@/domain/releaseStatus'
 
 import type { ReleaseStatus } from '@/domain/releaseStatus'
 
@@ -29,6 +28,6 @@ const statusClass = computed(() => {
     class="rounded px-1.5 py-0.5 text-[0.6875rem] font-medium leading-4 ring-1 ring-inset"
     :class="statusClass"
   >
-    {{ getReleaseStatusLabel(status) }}
+    {{ t(status) }}
   </span>
 </template>

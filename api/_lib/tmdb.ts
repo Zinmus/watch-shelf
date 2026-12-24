@@ -3,10 +3,10 @@ import { ApiError } from './http.js'
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3'
 const UPSTREAM_TIMEOUT_MS = 8_000
 
-export async function requestTmdb(
+export async function requestTmdb<T = unknown>(
   path: string,
   params: Record<string, string | number | boolean> = {},
-): Promise<unknown> {
+): Promise<T> {
   const accessToken = process.env.TMDB_ACCESS_TOKEN
 
   if (!accessToken) {
@@ -57,7 +57,7 @@ export async function requestTmdb(
   }
 
   try {
-    return await response.json()
+    return (await response.json()) as T
   } catch {
     throw new ApiError(502, 'UPSTREAM_INVALID_RESPONSE', 'The media service returned invalid data.')
   }

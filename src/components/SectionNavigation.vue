@@ -1,12 +1,13 @@
 ﻿<script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 const route = useRoute()
 const sections = [
-  { name: 'home', label: 'Home', icon: 'm3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9' },
-  { name: 'movies', label: 'Movies', icon: 'M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4' },
-  { name: 'series', label: 'Series', icon: 'M3 4h18v13H3zM8 21h8m-4-4v4' },
+  { name: 'home', label: 'home' as const, icon: 'm3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9' },
+  { name: 'movies', label: 'movies' as const, icon: 'M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m-4 6h4m10-6h4m-4 6h4' },
+  { name: 'series', label: 'series' as const, icon: 'M3 4h18v13H3zM8 21h8m-4-4v4' },
 ]
 
 const current = computed(() => sections.find((section) => section.name === route.name))
@@ -47,7 +48,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
 <template>
   <nav
     ref="navigation"
-    aria-label="Main navigation"
+    :aria-label="t('navigation')"
     class="relative w-28 shrink-0 sm:w-32"
     @pointerenter="openOnHover"
     @pointerleave="closeOnLeave"
@@ -65,13 +66,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
       <svg aria-hidden="true" class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path :d="current?.icon ?? 'M4 5h16M4 12h16M4 19h16'" />
       </svg>
-      {{ current?.label ?? 'Browse' }}
+      <span class="min-w-0 truncate">{{ t(current?.label ?? 'browse') }}</span>
       <svg aria-hidden="true" class="ml-auto size-3 shrink-0" :class="{ 'rotate-180': open }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
         <path d="m6 9 6 6 6-6" />
       </svg>
     </button>
 
-    <div v-show="open" id="header-sections" class="absolute inset-x-0 top-full z-10 pt-1">
+    <div v-show="open" id="header-sections" class="absolute left-0 top-full min-w-full w-max z-10 pt-1">
       <ul class="rounded-lg border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-900 dark:shadow-black/30">
         <li v-for="section in sections" :key="section.name">
           <RouterLink
@@ -82,7 +83,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsideClic
             <svg aria-hidden="true" class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path :d="section.icon" />
             </svg>
-            {{ section.label }}
+            {{ t(section.label) }}
           </RouterLink>
         </li>
       </ul>

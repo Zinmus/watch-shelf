@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { reactive } from 'vue'
 
 import type { ProductionCompany } from '@/types/media'
@@ -17,7 +18,7 @@ const failedLogos = reactive(new Set<number>())
       id="production-companies-heading"
       class="text-xl font-semibold text-gray-950 dark:text-gray-100"
     >
-      Production Companies
+      {{ t('productionCompanies') }}
     </h2>
 
     <ul

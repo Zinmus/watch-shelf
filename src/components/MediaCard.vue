@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
 
 import { formatTmdbRating } from '@/domain/tmdbRating'
@@ -19,11 +20,6 @@ const tmdbRating = computed(() => formatTmdbRating(props.media.voteAverage, prop
 
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500'
 
-const STATUS_LABELS: Record<LibraryStatus, string> = {
-  planned: 'Planned in your library',
-  watching: 'Watching in your library',
-  completed: 'Completed in your library',
-}
 
 const STATUS_CLASSES: Record<LibraryStatus, string> = {
   planned: 'bg-blue-50 text-blue-700 ring-blue-600/25 dark:bg-blue-950 dark:text-blue-300 dark:ring-blue-400/30',
@@ -32,7 +28,7 @@ const STATUS_CLASSES: Record<LibraryStatus, string> = {
 }
 
 function getYear(date: string) {
-  return date ? date.slice(0, 4) : 'Unknown'
+  return date ? date.slice(0, 4) : t('unknownYear')
 }
 </script>
 
@@ -51,14 +47,14 @@ function getYear(date: string) {
           v-else
           class="flex aspect-[2/3] w-full items-center justify-center rounded-lg bg-gray-200 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
         >
-          No poster
+          {{ t('noPoster') }}
         </div>
 
         <span
           v-if="props.libraryStatus"
           role="img"
-          :aria-label="STATUS_LABELS[props.libraryStatus]"
-          :title="STATUS_LABELS[props.libraryStatus]"
+          :aria-label="t('currentLibraryStatus', { status: t(props.libraryStatus) })"
+          :title="t('currentLibraryStatus', { status: t(props.libraryStatus) })"
           class="absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded-full shadow-sm ring-1 ring-inset"
           :class="STATUS_CLASSES[props.libraryStatus]"
         >
@@ -86,7 +82,7 @@ function getYear(date: string) {
         <span
           v-if="tmdbRating !== null"
           role="img"
-          :aria-label="`TMDB rating: ${tmdbRating} out of 10`"
+          :aria-label="t('tmdbRatingOutOf', { rating: tmdbRating })"
           class="absolute right-2 bottom-2 rounded bg-black/75 px-1.5 py-0.5 text-xs font-semibold text-white tabular-nums"
         >
           <span aria-hidden="true">★ {{ tmdbRating }}</span>
@@ -103,7 +99,7 @@ function getYear(date: string) {
         </span>
 
         <span>
-          {{ media.mediaType === 'movie' ? 'Movie' : 'Series' }}
+          {{ t(media.mediaType) }}
         </span>
       </div>
     </article>
