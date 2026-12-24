@@ -1,4 +1,4 @@
-import { computed, shallowReactive, watch, type Ref } from 'vue'
+import { computed, ref, shallowReactive, watch, type Ref } from 'vue'
 
 import { getMovie, getTvShow, TmdbRequestError } from '@/api/tmdb'
 import { locale } from '@/i18n'
@@ -8,6 +8,7 @@ const batchSize = 6
 
 export function useLocalizedLibraryEntries(entries: Ref<LibraryEntry[]>) {
   const titles = shallowReactive(new Map<string, string | null>())
+  const loadingTitles = ref(false)
 
   watch(
     [entries, locale],
@@ -17,35 +18,42 @@ export function useLocalizedLibraryEntries(entries: Ref<LibraryEntry[]>) {
       onCleanup(() => controller.abort())
 
       const pending = savedEntries.filter(({ key }) => !titles.has(`${language}:${key}`))
-      for (let offset = 0; offset < pending.length && !signal.aborted; offset += batchSize) {
-        const batch = pending.slice(offset, offset + batchSize)
-        const rateLimited = await Promise.all(
-          batch.map(async ({ key, mediaType, tmdbId }) => {
-            const cacheKey = `${language}:${key}`
-            const load = mediaType === 'movie' ? getMovie : getTvShow
+      loadingTitles.value = pending.length > 0
+      try {
+        for (let offset = 0; offset < pending.length && !signal.aborted; offset += batchSize) {
+          const batch = pending.slice(offset, offset + batchSize)
+          const rateLimited = await Promise.all(
+            batch.map(async ({ key, mediaType, tmdbId }) => {
+              const cacheKey = `${language}:${key}`
+              const load = mediaType === 'movie' ? getMovie : getTvShow
 
-            try {
-              const { title } = await load(tmdbId, signal)
-              if (!signal.aborted) titles.set(cacheKey, title.trim() || null)
-            } catch (error) {
-              if (!signal.aborted && error instanceof TmdbRequestError) {
-                if (error.status === 404) titles.set(cacheKey, null)
-                if (error.status === 429) return true
+              try {
+                const { title } = await load(tmdbId, signal)
+                if (!signal.aborted) titles.set(cacheKey, title.trim() || null)
+              } catch (error) {
+                if (!signal.aborted && error instanceof TmdbRequestError) {
+                  if (error.status === 404) titles.set(cacheKey, null)
+                  if (error.status === 429) return true
+                }
               }
-            }
-            return false
-          }),
-        )
-        if (rateLimited.some(Boolean)) break
+              return false
+            }),
+          )
+          if (rateLimited.some(Boolean)) break
+        }
+      } finally {
+        if (!signal.aborted) loadingTitles.value = false
       }
     },
     { immediate: true, flush: 'sync' },
   )
 
-  return computed(() =>
+  const localizedEntries = computed(() =>
     entries.value.map((entry) => {
       const title = titles.get(`${locale.value}:${entry.key}`)
       return title ? { ...entry, title } : entry
     }),
   )
+
+  return { localizedEntries, loadingTitles }
 }

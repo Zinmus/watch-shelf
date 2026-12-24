@@ -33,7 +33,7 @@ const activeType = ref<MediaFilter>('all')
 const sortOrder = ref<SortOrder>('title')
 const { account } = useAuth()
 const { entries, loading, error, refresh } = useLibraryEntries()
-const localizedEntries = useLocalizedLibraryEntries(entries)
+const { localizedEntries, loadingTitles } = useLocalizedLibraryEntries(entries)
 
 const hasEntries = computed(() => entries.value.length > 0)
 const movieCount = computed(
@@ -167,7 +167,7 @@ function resetMediaFilter() {
           </div>
         </section>
       </aside>
-      <p v-if="loading && !hasEntries" role="status" class="py-12 text-center text-gray-500 dark:text-gray-400">
+      <p v-if="!error && ((loading && !hasEntries) || loadingTitles)" role="status" class="py-12 text-center text-gray-500 dark:text-gray-400">
         {{ t('loadingLibrary') }}
       </p>
       <div
