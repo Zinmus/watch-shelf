@@ -1,4 +1,5 @@
 import type {
+  CompanyOption,
   DiscoverFilters,
   Genre,
   MediaItem,
@@ -7,6 +8,7 @@ import type {
   TvShowDetails,
 } from '@/types/media'
 import type { TvSeasonSummary } from '@/types/tv'
+import { TV_DISCOVER_STATUS_CODES } from '@/domain/releaseStatus'
 
 const BASE_URL = '/api/tmdb'
 
@@ -51,6 +53,7 @@ type MixedMediaResponse =
 
 interface DetailsResponse {
   backdrop_path: string | null
+  popularity: number
 
   status: string
   genres: Genre[]
@@ -76,6 +79,12 @@ interface TvSeasonSummaryResponse {
   season_number: number
 }
 
+export class TmdbRequestError extends Error {
+  constructor(readonly status: number, statusText: string) {
+    super(`Media request failed: ${status} ${statusText}`)
+  }
+}
+
 async function request<T>(
   endpoint: string,
   params: Record<string, string | number> = {},
@@ -95,7 +104,7 @@ async function request<T>(
   })
 
   if (!response.ok) {
-    throw new Error(`Media request failed: ${response.status} ${response.statusText}`)
+    throw new TmdbRequestError(response.status, response.statusText)
   }
 
   return response.json() as Promise<T>
@@ -134,6 +143,7 @@ function normalizeTvShow(show: TvShowResponse): MediaItem {
 function normalizeDetails(details: DetailsResponse) {
   return {
     backdropPath: details.backdrop_path,
+    popularity: details.popularity ?? 0,
     status: details.status,
     genres: details.genres,
     productionCompanies: (details.production_companies ?? []).map((company) => ({
@@ -165,12 +175,30 @@ function buildDiscoverParams(
     type: mediaType,
   }
 
-  if (filters.genreId) {
-    params.genreId = filters.genreId
+  if (filters.genreIds?.length) {
+    params.genreIds = [...filters.genreIds].sort((a, b) => a - b).join(',')
   }
 
-  if (filters.year) {
-    params.year = filters.year
+  if (filters.companies?.length) {
+    params.companyIds = filters.companies.map(({ id }) => id).sort((a, b) => a - b).join(',')
+  }
+
+  if (mediaType === 'tv' && filters.releaseStatuses?.length) {
+    const codes = Object.entries(TV_DISCOVER_STATUS_CODES)
+      .filter(([status]) => filters.releaseStatuses?.some((selected) => selected === status))
+      .map(([, code]) => code)
+    if (codes.length) params.tvStatuses = codes.join(',')
+  }
+
+  if (filters.ratingFrom !== undefined) params.ratingFrom = filters.ratingFrom
+  if (filters.ratingTo !== undefined) params.ratingTo = filters.ratingTo
+
+  if (filters.yearFrom !== undefined) {
+    params.yearFrom = filters.yearFrom
+  }
+
+  if (filters.yearTo !== undefined) {
+    params.yearTo = filters.yearTo
   }
 
   return params
@@ -189,10 +217,12 @@ export async function getMovies(
   filters: DiscoverFilters = {
     sortBy: 'popularity',
   },
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<MediaItem>> {
   const data = await request<PaginatedResponse<MovieResponse>>(
     '/discover',
     buildDiscoverParams('movie', page, filters),
+    signal,
   )
 
   return {
@@ -206,10 +236,12 @@ export async function getTvShows(
   filters: DiscoverFilters = {
     sortBy: 'popularity',
   },
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<MediaItem>> {
   const data = await request<PaginatedResponse<TvShowResponse>>(
     '/discover',
     buildDiscoverParams('tv', page, filters),
+    signal,
   )
 
   return {
@@ -233,8 +265,8 @@ function normalizeMixedMedia(items: MixedMediaResponse[]): MediaItem[] {
 
 }
 
-export async function getTrending(page = 1): Promise<PaginatedResponse<MediaItem>> {
-  const data = await request<PaginatedResponse<MixedMediaResponse>>('/trending', { page })
+export async function getTrending(page = 1, signal?: AbortSignal): Promise<PaginatedResponse<MediaItem>> {
+  const data = await request<PaginatedResponse<MixedMediaResponse>>('/trending', { page }, signal)
 
   return {
     ...data,
@@ -247,11 +279,13 @@ export async function searchMedia(query: string, signal: AbortSignal): Promise<M
   return normalizeMixedMedia(data.results).slice(0, 10)
 }
 
-export async function getMovie(id: number): Promise<MovieDetails> {
-  const movie = await request<MovieDetailsResponse>('/details', {
-    id,
-    type: 'movie',
-  })
+export async function searchCompanies(query: string, signal: AbortSignal): Promise<CompanyOption[]> {
+  const { results } = await request<PaginatedResponse<CompanyOption>>('/companies', { query }, signal)
+  return results.map(({ id, name }) => ({ id, name }))
+}
+
+export async function getMovie(id: number, signal?: AbortSignal): Promise<MovieDetails> {
+  const movie = await request<MovieDetailsResponse>('/details', { id, type: 'movie' }, signal)
 
   return {
     ...normalizeMovie(movie),
@@ -260,11 +294,8 @@ export async function getMovie(id: number): Promise<MovieDetails> {
   }
 }
 
-export async function getTvShow(id: number): Promise<TvShowDetails> {
-  const show = await request<TvShowDetailsResponse>('/details', {
-    id,
-    type: 'tv',
-  })
+export async function getTvShow(id: number, signal?: AbortSignal): Promise<TvShowDetails> {
+  const show = await request<TvShowDetailsResponse>('/details', { id, type: 'tv' }, signal)
 
   return {
     ...normalizeTvShow(show),

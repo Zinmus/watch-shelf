@@ -86,8 +86,63 @@ export function parseGenreId(searchParams: URLSearchParams): number | undefined 
   return parseInteger(searchParams, 'genreId', 1, 2_147_483_647, false)
 }
 
-export function parseYear(searchParams: URLSearchParams): number | undefined {
-  return parseInteger(searchParams, 'year', 1900, 2100, false)
+export function parseIntegerList(
+  searchParams: URLSearchParams,
+  name: string,
+  minimum: number,
+  maximum: number,
+): number[] {
+  const raw = searchParams.get(name)
+  if (!raw) return []
+
+  const values = raw.split(',')
+  if (values.length > 100) invalidQuery(`The ${name} parameter accepts up to 100 values.`)
+
+  const numbers = values.map((value) => {
+    const number = Number(value)
+    if (!/^\d+$/.test(value) || number < minimum || number > maximum) {
+      invalidQuery(`The ${name} parameter must list integers from ${minimum} to ${maximum}.`)
+    }
+    return number
+  })
+
+  return [...new Set(numbers)]
+}
+
+export function parseRatingRange(searchParams: URLSearchParams) {
+  function parseBound(name: string) {
+    const raw = searchParams.get(name)
+    if (!raw) return undefined
+    const rating = Number(raw)
+    if (!/^\d+(?:\.\d)?$/.test(raw) || rating > 10) {
+      invalidQuery(`The ${name} parameter must be a rating from 0 to 10 with up to one decimal place.`)
+    }
+    return rating
+  }
+
+  const ratingFrom = parseBound('ratingFrom')
+  const ratingTo = parseBound('ratingTo')
+  if (ratingFrom !== undefined && ratingTo !== undefined && ratingFrom > ratingTo) {
+    invalidQuery('The ratingFrom parameter must be less than or equal to ratingTo.')
+  }
+
+  return { ratingFrom, ratingTo }
+}
+
+export function parseYearRange(searchParams: URLSearchParams) {
+  const year = parseInteger(searchParams, 'year', 1900, 2100, false)
+  const yearFrom = parseInteger(searchParams, 'yearFrom', 1900, 2100, false)
+  const yearTo = parseInteger(searchParams, 'yearTo', 1900, 2100, false)
+
+  if (yearFrom !== undefined && yearTo !== undefined && yearFrom > yearTo) {
+    invalidQuery('The yearFrom parameter must be less than or equal to yearTo.')
+  }
+
+  if (year !== undefined && (yearFrom !== undefined || yearTo !== undefined)) {
+    invalidQuery('Use either year or yearFrom and yearTo.')
+  }
+
+  return { yearFrom: yearFrom ?? year, yearTo: yearTo ?? year }
 }
 
 export function parseSearchQuery(searchParams: URLSearchParams): string {

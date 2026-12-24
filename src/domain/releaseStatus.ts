@@ -7,6 +7,21 @@ export type ReleaseStatus =
   | 'finished'
   | 'released'
   | 'canceled'
+  | 'pilot'
+
+export const TV_DISCOVER_STATUS_CODES = {
+  'on-air': 0,
+  announced: 1,
+  upcoming: 2,
+  finished: 3,
+  canceled: 4,
+  pilot: 5,
+} satisfies Partial<Record<ReleaseStatus, number>>
+
+export const RELEASE_STATUS_OPTIONS: Record<MediaType, readonly ReleaseStatus[]> = {
+  movie: ['released', 'announced', 'upcoming', 'canceled'],
+  tv: ['on-air', 'finished', 'announced', 'upcoming', 'canceled', 'pilot'],
+}
 
 const TV_RELEASE_STATUSES: Partial<Record<string, ReleaseStatus>> = {
   Planned: 'announced',
@@ -14,6 +29,7 @@ const TV_RELEASE_STATUSES: Partial<Record<string, ReleaseStatus>> = {
   'Returning Series': 'on-air',
   Ended: 'finished',
   Canceled: 'canceled',
+  Pilot: 'pilot',
 }
 
 const MOVIE_RELEASE_STATUSES: Partial<Record<string, ReleaseStatus>> = {
@@ -40,6 +56,7 @@ export function getReleaseStatusLabel(status: ReleaseStatus) {
     finished: 'Finished',
     released: 'Released',
     canceled: 'Canceled',
+    pilot: 'Pilot',
   }
 
   return labels[status]

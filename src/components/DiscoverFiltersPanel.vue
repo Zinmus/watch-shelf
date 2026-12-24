@@ -1,32 +1,66 @@
-<script setup lang="ts">
-import { ref } from 'vue'
+﻿<script setup lang="ts">
+import { computed, ref } from 'vue'
 
-import type { DiscoverFilters, Genre } from '@/types/media'
+import DiscoverCheckboxGroup from '@/components/DiscoverCheckboxGroup.vue'
+import DiscoverCompanyFilter from '@/components/DiscoverCompanyFilter.vue'
+import DiscoverNumberRange from '@/components/DiscoverNumberRange.vue'
+import { LIBRARY_STATUS_LABELS, LIBRARY_STATUS_OPTIONS } from '@/domain/libraryStatus'
+import { getReleaseStatusLabel, RELEASE_STATUS_OPTIONS } from '@/domain/releaseStatus'
+import { signInRoute } from '@/router/signInRoute'
+import type { DiscoverFilters, Genre, MediaType } from '@/types/media'
 
 const props = defineProps<{
   genres: Genre[]
   initialFilters: DiscoverFilters
+  mediaType: MediaType
+  signedIn: boolean
 }>()
 const emit = defineEmits<{ apply: [filters: DiscoverFilters] }>()
 
-const genreId = ref<number | ''>(props.initialFilters.genreId ?? '')
-const year = ref<number | ''>(props.initialFilters.year ?? '')
+const genreIds = ref(props.initialFilters.genreIds ?? [])
+const companies = ref(props.initialFilters.companies ?? [])
+const libraryStatuses = ref(props.initialFilters.libraryStatuses ?? [])
+const releaseStatuses = ref(props.initialFilters.releaseStatuses ?? [])
+const yearFrom = ref<number | ''>(props.initialFilters.yearFrom ?? '')
+const yearTo = ref<number | ''>(props.initialFilters.yearTo ?? '')
+const ratingFrom = ref<number | ''>(props.initialFilters.ratingFrom ?? '')
+const ratingTo = ref<number | ''>(props.initialFilters.ratingTo ?? '')
 const sortBy = ref(props.initialFilters.sortBy)
+const companySearchKey = ref(0)
+
+const genreOptions = computed(() => props.genres.map(({ id, name }) => ({ value: id, label: name })))
+const libraryOptions = computed(() => LIBRARY_STATUS_OPTIONS[props.mediaType]
+  .map((value) => ({ value, label: LIBRARY_STATUS_LABELS[value] })))
+const releaseOptions = computed(() => RELEASE_STATUS_OPTIONS[props.mediaType]
+  .map((value) => ({ value, label: getReleaseStatusLabel(value) })))
 
 const fieldClass = 'w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-950 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100'
 
 function applyFilters() {
   emit('apply', {
-    genreId: genreId.value === '' ? undefined : genreId.value,
-    year: year.value === '' ? undefined : year.value,
+    genreIds: genreIds.value,
+    companies: companies.value,
+    libraryStatuses: props.signedIn ? libraryStatuses.value : [],
+    releaseStatuses: releaseStatuses.value,
+    yearFrom: yearFrom.value === '' ? undefined : yearFrom.value,
+    yearTo: yearTo.value === '' ? undefined : yearTo.value,
+    ratingFrom: ratingFrom.value === '' ? undefined : ratingFrom.value,
+    ratingTo: ratingTo.value === '' ? undefined : ratingTo.value,
     sortBy: sortBy.value,
   })
 }
 
 function resetFilters() {
-  genreId.value = ''
-  year.value = ''
+  genreIds.value = []
+  companies.value = []
+  libraryStatuses.value = []
+  releaseStatuses.value = []
+  yearFrom.value = ''
+  yearTo.value = ''
+  ratingFrom.value = ''
+  ratingTo.value = ''
   sortBy.value = 'popularity'
+  companySearchKey.value++
   applyFilters()
 }
 </script>
@@ -40,29 +74,41 @@ function resetFilters() {
       Filters and sorting
     </h2>
 
-    <form class="grid gap-3 sm:grid-cols-3 lg:grid-cols-1" @submit.prevent="applyFilters">
-      <label class="grid min-w-0 gap-1">
-        <span class="text-sm font-medium text-gray-700 dark:text-gray-300">Genre</span>
-        <select v-model="genreId" :class="fieldClass">
-          <option value="">All genres</option>
-          <option v-for="genre in genres" :key="genre.id" :value="genre.id">
-            {{ genre.name }}
-          </option>
-        </select>
-      </label>
+    <form class="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-1" @submit.prevent="applyFilters">
+      <DiscoverCheckboxGroup v-model="genreIds" label="Genres" :options="genreOptions">
+        <p class="py-1 text-sm text-gray-500 dark:text-gray-400">Genres are unavailable.</p>
+      </DiscoverCheckboxGroup>
+      <DiscoverCheckboxGroup v-model="releaseStatuses" label="Release status" :options="releaseOptions" />
+      <DiscoverCheckboxGroup
+        v-if="signedIn"
+        v-model="libraryStatuses"
+        label="Library status"
+        :options="libraryOptions"
+      />
+      <DiscoverCheckboxGroup v-else v-model="libraryStatuses" label="Library status" :options="[]">
+        <RouterLink :to="signInRoute($route.fullPath)" class="text-sm underline">
+          Sign in to filter by Library status
+        </RouterLink>
+      </DiscoverCheckboxGroup>
+      <DiscoverCompanyFilter :key="companySearchKey" v-model="companies" :field-class="fieldClass" />
 
-      <label class="grid min-w-0 gap-1">
-        <span class="text-sm font-medium text-gray-700 dark:text-gray-300">Year</span>
-        <input
-          v-model.number="year"
-          type="number"
-          min="1900"
-          max="2100"
-          placeholder="Any year"
-          :class="fieldClass"
-          class="placeholder:text-gray-400 dark:placeholder:text-gray-500"
-        />
-      </label>
+      <DiscoverNumberRange
+        v-model:from="yearFrom"
+        v-model:to="yearTo"
+        label="Year"
+        :min="1900"
+        :max="2100"
+        :field-class="fieldClass"
+      />
+      <DiscoverNumberRange
+        v-model:from="ratingFrom"
+        v-model:to="ratingTo"
+        label="TMDB rating"
+        :min="0"
+        :max="10"
+        :step="0.1"
+        :field-class="fieldClass"
+      />
 
       <label class="grid min-w-0 gap-1">
         <span class="text-sm font-medium text-gray-700 dark:text-gray-300">Sort by</span>

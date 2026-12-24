@@ -1,12 +1,14 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { getGenres, getMovies, getTrending, getTvShows } from '@/api/tmdb'
 import DiscoverFiltersPanel from '@/components/DiscoverFiltersPanel.vue'
 import MediaCard from '@/components/MediaCard.vue'
 import { useLibraryEntries } from '@/composables/useLibraryEntries'
+import { useAuth } from '@/data/auth'
+import { getLibraryDiscoverResults, getMovieIdsByStatus } from '@/domain/discoverResults'
 import { readDiscoverFilters, writeDiscoverFilters } from '@/domain/discoverSession'
-import { getGenres, getMovies, getTrending, getTvShows } from '@/api/tmdb'
-
+import { signInRoute } from '@/router/signInRoute'
 import type { DiscoverFilters, Genre, MediaItem, MediaType } from '@/types/media'
 
 const props = defineProps<{ heading: string; mediaType?: MediaType }>()
@@ -16,32 +18,47 @@ const savedFilters: DiscoverFilters = props.mediaType
 
 const items = ref<MediaItem[]>([])
 const genres = ref<Genre[]>([])
-const { entries: libraryEntries, error: libraryError, refresh: refreshLibrary } = useLibraryEntries()
+const { account, authLoading } = useAuth()
+const {
+  entries: libraryEntries,
+  loading: libraryLoading,
+  error: libraryError,
+  refresh: refreshLibrary,
+} = useLibraryEntries()
 const libraryStatuses = computed(() => new Map(libraryEntries.value.map((entry) => [entry.key, entry.status])))
 
 const currentPage = ref(1)
 const hasMore = ref(true)
-
+const needsMore = ref(false)
 const loading = ref(false)
 const error = ref<string | null>(null)
-
 const appliedFilters = ref(savedFilters)
-
 const loadMoreTrigger = ref<HTMLElement | null>(null)
 
-// Ignore page responses from before a filter change or unmount.
-let requestVersion = 0
+const libraryOnly = computed(() => !!appliedFilters.value.libraryStatuses?.length)
+const libraryIds = computed(() => libraryEntries.value
+  .filter((entry) => entry.mediaType === props.mediaType && appliedFilters.value.libraryStatuses?.includes(entry.status))
+  .map(({ tmdbId }) => tmdbId))
+const librarySelectionKey = computed(() => {
+  if (!libraryOnly.value || !account.value || libraryError.value) return null
+  if (libraryLoading.value && !libraryEntries.value.length) return null
+  return `${account.value.userId}:${libraryIds.value.join(',')}`
+})
+const waitingForLibrary = computed(() => libraryOnly.value &&
+  (authLoading.value || (libraryLoading.value && librarySelectionKey.value === null)))
+
+let activeRequest: AbortController | undefined
 
 watch(appliedFilters, (filters) => {
   if (props.mediaType) writeDiscoverFilters(props.mediaType, filters)
 }, { flush: 'sync' })
 
 async function loadMedia() {
-  if (loading.value || !hasMore.value) {
-    return
-  }
+  if (loading.value || !hasMore.value || (libraryOnly.value && librarySelectionKey.value === null)) return
 
-  const version = requestVersion
+  const controller = new AbortController()
+  activeRequest = controller
+  const { signal } = controller
   const page = currentPage.value
   const type = props.mediaType
   const filters = appliedFilters.value
@@ -50,74 +67,75 @@ async function loadMedia() {
     loading.value = true
     error.value = null
 
-    const data = await (type === 'movie'
-      ? getMovies(page, filters)
-      : type === 'tv'
-        ? getTvShows(page, filters)
-        : getTrending(page))
-
-    if (version !== requestVersion) {
+    if (type && libraryOnly.value) {
+      const results = await getLibraryDiscoverResults(type, libraryIds.value, filters, signal)
+      if (signal.aborted) return
+      items.value = results
+      hasMore.value = false
       return
     }
 
-    items.value.push(...data.results)
+    const data = await (type === 'movie'
+      ? getMovies(page, filters, signal)
+      : type === 'tv'
+        ? getTvShows(page, filters, signal)
+        : getTrending(page, signal))
+    if (signal.aborted) return
 
-    hasMore.value = data.page < data.total_pages
+    let results = data.results
+    if (type === 'movie' && filters.releaseStatuses?.length && results.length) {
+      const matchingIds = await getMovieIdsByStatus(results.map(({ id }) => id), filters.releaseStatuses, signal)
+      if (signal.aborted) return
+      results = results.filter(({ id }) => matchingIds.has(id))
+    }
 
+    items.value.push(...results)
+    hasMore.value = data.page < Math.min(data.total_pages, 500)
+    needsMore.value = results.length === 0 && hasMore.value
     currentPage.value = data.page + 1
   } catch (err) {
-    if (version !== requestVersion) {
-      return
-    }
-
+    if (signal.aborted) return
     console.error(err)
-
     error.value = 'Failed to load media.'
   } finally {
-    if (version === requestVersion) {
+    if (activeRequest === controller) {
+      controller.abort()
+      activeRequest = undefined
       loading.value = false
     }
   }
 }
 
-async function resetAndLoad() {
-  /*
-   * Invalidate requests belonging to the
-   * previous Discover state.
-   */
-  requestVersion++
-
+function resetAndLoad() {
+  activeRequest?.abort()
+  activeRequest = undefined
   items.value = []
   currentPage.value = 1
   hasMore.value = true
+  needsMore.value = false
   error.value = null
   loading.value = false
-
-  await loadMedia()
+  void loadMedia()
 }
 
 async function loadGenres() {
-  if (!props.mediaType) {
-    return
-  }
+  if (!props.mediaType) return
 
   try {
     genres.value = await getGenres(props.mediaType)
   } catch (err) {
     console.error('Failed to load genres:', err)
-
-    genres.value = []
   }
 }
 
-async function applyFilters(filters: DiscoverFilters) {
+function applyFilters(filters: DiscoverFilters) {
   appliedFilters.value = filters
-  await resetAndLoad()
 }
+
+watch([appliedFilters, librarySelectionKey], resetAndLoad)
 
 watch(loadMoreTrigger, (trigger, _previous, onCleanup) => {
   if (!trigger) return
-
   const observer = new IntersectionObserver(([entry]) => {
     if (entry?.isIntersecting) void loadMedia()
   }, { rootMargin: '300px' })
@@ -132,7 +150,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  requestVersion++
+  activeRequest?.abort()
+  activeRequest = undefined
 })
 </script>
 
@@ -145,7 +164,9 @@ onBeforeUnmount(() => {
         v-if="mediaType"
         :genres="genres"
         :initial-filters="savedFilters"
-        class="lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1"
+        :media-type="mediaType"
+        :signed-in="!!account"
+        class="lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto"
         @apply="applyFilters"
       />
 
@@ -155,12 +176,13 @@ onBeforeUnmount(() => {
           <button type="button" class="font-medium underline" @click="refreshLibrary">Try again</button>
         </div>
 
-        <p v-if="error && items.length === 0" class="text-red-600 dark:text-red-400">
-          {{ error }}
+        <p v-if="libraryOnly && !account && !authLoading" class="py-12 text-center text-gray-500 dark:text-gray-400">
+          <RouterLink :to="signInRoute($route.fullPath)" class="underline">Sign in</RouterLink>
+          to see results from your Library.
         </p>
 
         <div
-          v-else
+          v-if="items.length"
           class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4"
           :class="mediaType ? 'xl:grid-cols-5' : 'lg:grid-cols-5'"
         >
@@ -172,21 +194,21 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <p v-if="!loading && !error && items.length === 0" class="py-12 text-center text-gray-500 dark:text-gray-400">
+        <p v-if="!loading && !error && !hasMore && items.length === 0" class="py-12 text-center text-gray-500 dark:text-gray-400">
           No results found.
         </p>
 
-        <!-- Infinite scroll trigger -->
-
-        <div v-if="!loading && !error && hasMore" ref="loadMoreTrigger" class="h-1" />
-
-        <p v-if="loading" class="py-6 text-center text-gray-500 dark:text-gray-400">Loading...</p>
-
-        <p v-else-if="error" class="py-6 text-center text-red-600 dark:text-red-400">
-          {{ error }}
-        </p>
-
-        <p v-else-if="!hasMore && items.length > 0" class="py-6 text-center text-gray-500 dark:text-gray-400">
+        <div v-if="!loading && !error && hasMore && !needsMore && !libraryOnly" ref="loadMoreTrigger" class="h-1" />
+        <p v-if="loading || waitingForLibrary" role="status" class="py-6 text-center text-gray-500 dark:text-gray-400">Loading...</p>
+        <div v-else-if="error" class="py-6 text-center text-red-600 dark:text-red-400">
+          <p role="alert">{{ error }}</p>
+          <button type="button" class="mt-2 text-sm font-medium underline" @click="loadMedia">Try again</button>
+        </div>
+        <div v-else-if="needsMore" class="space-y-2 py-6 text-center text-gray-500 dark:text-gray-400">
+          <p v-if="!items.length">No matches on the pages searched so far.</p>
+          <button type="button" class="text-sm font-medium underline" @click="loadMedia">Search more titles</button>
+        </div>
+        <p v-else-if="!hasMore && items.length > 0 && !libraryOnly" class="py-6 text-center text-gray-500 dark:text-gray-400">
           No more results.
         </p>
       </div>

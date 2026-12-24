@@ -11,7 +11,7 @@ WatchShelf is a personal movie and TV tracking application built with Vue. It co
 - Browse weekly trending titles, dedicated Movies and Series catalogs, and title pages as a guest.
 - Sign in with Google to sync your library. Your first sign-in creates a WatchShelf account.
 - Search TMDB separately for movies and TV series.
-- Filter catalog results by genre and year, then sort by popularity, rating, or release date.
+- Filter catalog results by genres, production companies, Library statuses, release statuses, and year or TMDB rating ranges. Sort by popularity, rating, or release date.
 - Continue browsing through infinite scrolling while stale requests are safely ignored when the active view changes.
 - View title details, including artwork, overview, genres, release year, media type, and release status.
 - Organize a personal library into Planned, Watching, and Completed sections. Movies use Planned and Completed; TV series use all three statuses.
@@ -55,7 +55,7 @@ Vue frontend
   -> TMDB API
 ```
 
-Catalog and title metadata requests go through WatchShelf's own API routes. `TMDB_ACCESS_TOKEN` is read server-side by the functions and is never included in the client bundle. The API exposes an intentional allowlist of operations—trending, discovery, search, genres, and details—instead of forwarding arbitrary TMDB paths. It also validates query parameters, normalizes error responses, applies route-specific CDN caching, and times out unavailable upstream requests.
+Catalog and title metadata requests go through WatchShelf's own API routes. `TMDB_ACCESS_TOKEN` is read server-side by the functions and is never included in the client bundle. The API allows trending, discovery, title search, company search, genres, and details. It also validates query parameters, normalizes error responses, applies route-specific CDN caching, and times out unavailable upstream requests.
 
 ### TV progress model
 

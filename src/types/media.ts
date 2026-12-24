@@ -1,3 +1,5 @@
+import type { ReleaseStatus } from '@/domain/releaseStatus'
+import type { LibraryStatus } from '@/types/library'
 import type { TvSeasonSummary } from '@/types/tv'
 
 export type MediaType = 'movie' | 'tv'
@@ -9,15 +11,24 @@ export interface Genre {
   name: string
 }
 
-export interface ProductionCompany {
+export interface CompanyOption {
   id: number
   name: string
+}
+
+export interface ProductionCompany extends CompanyOption {
   logoPath: string | null
 }
 
 export interface DiscoverFilters {
-  genreId?: number
-  year?: number
+  genreIds?: number[]
+  companies?: CompanyOption[]
+  libraryStatuses?: LibraryStatus[]
+  releaseStatuses?: ReleaseStatus[]
+  yearFrom?: number
+  yearTo?: number
+  ratingFrom?: number
+  ratingTo?: number
   sortBy: DiscoverSort
 }
 
@@ -36,6 +47,7 @@ export interface MediaItem {
 
 interface MediaDetailsBase extends MediaItem {
   backdropPath: string | null
+  popularity: number
 
   status: string
   genres: Genre[]

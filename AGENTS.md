@@ -15,3 +15,4 @@ This is a Vue 3 + Vite + Tailwind CSS application.
 - Read relevant code before making changes.
 - For larger changes, explain the approach first.
 - After changes, run lint and build.
+- Always add appropriate commit message for Git after finishing changes
