@@ -1,13 +1,19 @@
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { useVisibleRefresh } from '@/composables/useVisibleRefresh'
 import { useAuth } from '@/data/auth'
-import { getLibraryEntries } from '@/data/library'
+import { getCachedLibraryEntries, refreshLibraryEntries } from '@/data/library'
 import type { LibraryEntry } from '@/types/library'
+
+const emptyEntries: LibraryEntry[] = []
 
 export function useLibraryEntries() {
   const { account } = useAuth()
-  const entries = shallowRef<LibraryEntry[]>([])
+  const cachedEntries = computed(() =>
+    account.value ? getCachedLibraryEntries(account.value) : undefined,
+  )
+  const entries = computed(() => cachedEntries.value ?? emptyEntries)
+  const hasCachedEntries = computed(() => cachedEntries.value !== undefined)
   const loading = ref(false)
   const error = ref(false)
   let version = 0
@@ -20,8 +26,7 @@ export function useLibraryEntries() {
     if (!current) return
 
     try {
-      const saved = await getLibraryEntries(current)
-      if (request === version) entries.value = saved
+      await refreshLibraryEntries(current)
     } catch {
       if (request === version) error.value = true
     } finally {
@@ -29,18 +34,11 @@ export function useLibraryEntries() {
     }
   }
 
-  watch(
-    account,
-    () => {
-      entries.value = []
-      void refresh()
-    },
-    { immediate: true, flush: 'sync' },
-  )
+  watch(account, refresh, { immediate: true, flush: 'sync' })
   useVisibleRefresh(refresh)
   onScopeDispose(() => {
     version++
   })
 
-  return { entries, error, loading, refresh }
+  return { entries, error, hasCachedEntries, loading, refresh }
 }

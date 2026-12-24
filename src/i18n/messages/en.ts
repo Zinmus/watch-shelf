@@ -86,6 +86,7 @@ const messages = {
   filterMedia: 'Filter library by media type',
   loadingLibrary: 'Loading library…',
   libraryError: 'Failed to load your library.',
+  libraryRefreshError: "Couldn't refresh your library. Showing the last loaded version.",
   title: 'Title',
   episodes: 'Episodes',
   type: 'Type',

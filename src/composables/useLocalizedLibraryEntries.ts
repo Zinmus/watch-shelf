@@ -5,13 +5,23 @@ import { locale } from '@/i18n'
 import type { LibraryEntry } from '@/types/library'
 
 const batchSize = 6
+const titles = shallowReactive(new Map<string, string | null>())
 
 export function useLocalizedLibraryEntries(entries: Ref<LibraryEntry[]>) {
-  const titles = shallowReactive(new Map<string, string | null>())
   const loadingTitles = ref(false)
+  const targets = computed((previous?: LibraryEntry[]) => {
+    const current = entries.value
+    if (
+      previous?.length === current.length &&
+      previous.every(({ key }, index) => key === current[index]?.key)
+    ) {
+      return previous
+    }
+    return current
+  })
 
   watch(
-    [entries, locale],
+    [targets, locale],
     async ([savedEntries, language], _previous, onCleanup) => {
       const controller = new AbortController()
       const { signal } = controller

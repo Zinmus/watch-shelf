@@ -32,7 +32,7 @@ const SECTION_ORDER: LibraryStatus[] = ['watching', 'planned', 'completed']
 const activeType = ref<MediaFilter>('all')
 const sortOrder = ref<SortOrder>('title')
 const { account } = useAuth()
-const { entries, loading, error, refresh } = useLibraryEntries()
+const { entries, hasCachedEntries, loading, error, refresh } = useLibraryEntries()
 const { localizedEntries, loadingTitles } = useLocalizedLibraryEntries(entries)
 
 const hasEntries = computed(() => entries.value.length > 0)
@@ -78,7 +78,20 @@ function resetMediaFilter() {
         {{ t('libraryDescription') }}
       </p>
     </header>
-    <div class="grid items-start gap-6 md:grid-cols-[minmax(0,3fr)_minmax(14rem,1fr)]">
+    <div
+      v-if="error"
+      class="rounded-lg border border-red-100 bg-red-50 mb-4 px-4 py-3 text-center dark:border-red-900/60 dark:bg-red-950/40"
+    >
+      <p role="alert" class="text-red-700 dark:text-red-300">{{ t(hasCachedEntries ? 'libraryRefreshError' : 'libraryError') }}</p>
+      <button
+        type="button"
+        class="mt-4 rounded-lg bg-gray-950 px-4 py-2 text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-950 dark:hover:bg-white"
+        @click="refresh"
+      >
+        {{ t('retry') }}
+      </button>
+    </div>
+    <div v-if="!error || hasCachedEntries" class="grid items-start gap-6 md:grid-cols-[minmax(0,3fr)_minmax(14rem,1fr)]">
       <aside class="order-first space-y-4 md:order-last">
         <section
           class="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900"
@@ -167,22 +180,9 @@ function resetMediaFilter() {
           </div>
         </section>
       </aside>
-      <p v-if="!error && ((loading && !hasEntries) || loadingTitles)" role="status" class="py-12 text-center text-gray-500 dark:text-gray-400">
+      <p v-if="(loading && !hasCachedEntries) || loadingTitles" role="status" class="py-12 text-center text-gray-500 dark:text-gray-400">
         {{ t('loadingLibrary') }}
       </p>
-      <div
-        v-else-if="error"
-        class="rounded-lg border border-red-100 bg-red-50 px-6 py-10 text-center dark:border-red-900/60 dark:bg-red-950/40"
-      >
-        <p role="alert" class="text-red-700 dark:text-red-300">{{ t('libraryError') }}</p>
-        <button
-          type="button"
-          class="mt-4 rounded-lg bg-gray-950 px-4 py-2 text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-950 dark:hover:bg-white"
-          @click="refresh"
-        >
-          {{ t('retry') }}
-        </button>
-      </div>
       <div v-else-if="visibleSections.length > 0" class="space-y-6">
         <section v-for="section in visibleSections" :key="section.status">
           <div class="mb-2 flex items-baseline gap-2">

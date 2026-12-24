@@ -1,4 +1,6 @@
-﻿import type { LibraryAccount } from '@/data/auth'
+import { shallowRef, type ShallowRef } from 'vue'
+
+import type { LibraryAccount } from '@/data/auth'
 import { supabase } from '@/data/supabase'
 import { applyTvStatusChange, deriveTvLibraryState } from '@/domain/tvLibraryState'
 import type { LibraryEntry, LibraryEntryInput, LibraryStatus } from '@/types/library'
@@ -23,6 +25,45 @@ const columns =
   'tmdb_id,media_type,title,status,added_at,updated_at,watched_episode_count,total_episode_count,revision'
 const primaryKey = 'user_id,media_type,tmdb_id'
 const pageSize = 100
+
+interface LibraryCache {
+  entries: ShallowRef<LibraryEntry[] | undefined>
+  request?: Promise<void>
+  revision: number
+}
+
+const libraryCache = new WeakMap<AbortSignal, LibraryCache>()
+
+function getLibraryCache(account: LibraryAccount): LibraryCache {
+  const cached = libraryCache.get(account.signal)
+  if (cached) return cached
+
+  const cache = { entries: shallowRef<LibraryEntry[]>(), revision: 0 }
+  libraryCache.set(account.signal, cache)
+  return cache
+}
+
+export function getCachedLibraryEntries(account: LibraryAccount) {
+  if (!account.signal.aborted) return getLibraryCache(account).entries.value
+}
+
+function updateLibraryCache(account: LibraryAccount, key: string, entry?: LibraryEntry) {
+  if (account.signal.aborted) return
+  const cache = getLibraryCache(account)
+  cache.revision++
+
+  const entries = cache.entries.value
+  if (!entries) return
+  const index = entries.findIndex((saved) => saved.key === key)
+  if (index === -1) {
+    if (entry) cache.entries.value = [...entries, entry]
+    return
+  }
+
+  const updated = [...entries]
+  updated.splice(index, 1, ...(entry ? [entry] : []))
+  cache.entries.value = updated
+}
 
 function table(account: LibraryAccount) {
   account.signal.throwIfAborted()
@@ -92,7 +133,7 @@ export async function getLibraryEntry(
   return updateRow(account, row, changes)
 }
 
-export async function getLibraryEntries(account: LibraryAccount): Promise<LibraryEntry[]> {
+async function fetchLibraryEntries(account: LibraryAccount): Promise<LibraryEntry[]> {
   const entries: LibraryEntry[] = []
   let after: LibraryRow | undefined
 
@@ -119,6 +160,27 @@ export async function getLibraryEntries(account: LibraryAccount): Promise<Librar
   return entries
 }
 
+export function refreshLibraryEntries(account: LibraryAccount): Promise<void> {
+  const cache = getLibraryCache(account)
+  if (cache.request) return cache.request
+
+  cache.request = (async () => {
+    let revision: number
+    let entries: LibraryEntry[]
+    // Start the read again if a confirmed write overtook it.
+    do {
+      revision = cache.revision
+      entries = await fetchLibraryEntries(account)
+      account.signal.throwIfAborted()
+    } while (revision !== cache.revision)
+    cache.entries.value = entries
+  })().finally(() => {
+    cache.request = undefined
+  })
+
+  return cache.request
+}
+
 async function updateRow(account: LibraryAccount, row: LibraryRow, changes: Partial<LibraryRow>) {
   const { data, error } = await table(account)
     .update(changes)
@@ -130,7 +192,9 @@ async function updateRow(account: LibraryAccount, row: LibraryRow, changes: Part
     .maybeSingle<LibraryRow>()
   if (error) throw error
   if (!data) throw new Error('This title changed on another device. Please try again.')
-  return toEntry(data)
+  const entry = toEntry(data)
+  updateLibraryCache(account, entry.key, entry)
+  return entry
 }
 
 async function insertAbsent(account: LibraryAccount, entry: NewLibraryRow) {
@@ -180,7 +244,9 @@ export async function saveLibraryEntry(
     (await insertAbsent(account, { media_type: mediaType, tmdb_id: tmdbId, title, ...changes })) ??
     (await getRow(account, mediaType, tmdbId))
   if (!row) throw new Error('This title changed on another device. Please try again.')
-  return toEntry(row)
+  const entry = toEntry(row)
+  updateLibraryCache(account, entry.key, entry)
+  return entry
 }
 
 export async function updateTvLibraryProgress(
@@ -200,4 +266,5 @@ export async function removeLibraryEntry(account: LibraryAccount, type: MediaTyp
     .match(forTitle(account, type, id))
     .abortSignal(account.signal)
   if (error) throw error
+  updateLibraryCache(account, `${type}:${id}`)
 }

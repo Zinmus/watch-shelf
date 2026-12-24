@@ -89,6 +89,7 @@ export default {
   filterMedia: 'Filtruj bibliotekę według typu',
   loadingLibrary: 'Wczytywanie biblioteki…',
   libraryError: 'Nie udało się wczytać biblioteki.',
+  libraryRefreshError: 'Nie udało się odświeżyć biblioteki. Wyświetlamy ostatnio wczytaną wersję.',
   title: 'Tytuł',
   episodes: 'Odcinki',
   type: 'Typ',
