@@ -1,0 +1,51 @@
+import { computed, shallowReactive, watch, type Ref } from 'vue'
+
+import { getMovie, getTvShow, TmdbRequestError } from '@/api/tmdb'
+import { locale } from '@/i18n'
+import type { LibraryEntry } from '@/types/library'
+
+const batchSize = 6
+
+export function useLocalizedLibraryEntries(entries: Ref<LibraryEntry[]>) {
+  const titles = shallowReactive(new Map<string, string | null>())
+
+  watch(
+    [entries, locale],
+    async ([savedEntries, language], _previous, onCleanup) => {
+      const controller = new AbortController()
+      const { signal } = controller
+      onCleanup(() => controller.abort())
+
+      const pending = savedEntries.filter(({ key }) => !titles.has(`${language}:${key}`))
+      for (let offset = 0; offset < pending.length && !signal.aborted; offset += batchSize) {
+        const batch = pending.slice(offset, offset + batchSize)
+        const rateLimited = await Promise.all(
+          batch.map(async ({ key, mediaType, tmdbId }) => {
+            const cacheKey = `${language}:${key}`
+            const load = mediaType === 'movie' ? getMovie : getTvShow
+
+            try {
+              const { title } = await load(tmdbId, signal)
+              if (!signal.aborted) titles.set(cacheKey, title.trim() || null)
+            } catch (error) {
+              if (!signal.aborted && error instanceof TmdbRequestError) {
+                if (error.status === 404) titles.set(cacheKey, null)
+                if (error.status === 429) return true
+              }
+            }
+            return false
+          }),
+        )
+        if (rateLimited.some(Boolean)) break
+      }
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
+  return computed(() =>
+    entries.value.map((entry) => {
+      const title = titles.get(`${locale.value}:${entry.key}`)
+      return title ? { ...entry, title } : entry
+    }),
+  )
+}

@@ -3,6 +3,7 @@ import { t, locale, type MessageKey } from '@/i18n'
 import { computed, ref } from 'vue'
 import LibraryRow from '@/components/LibraryRow.vue'
 import { useLibraryEntries } from '@/composables/useLibraryEntries'
+import { useLocalizedLibraryEntries } from '@/composables/useLocalizedLibraryEntries'
 import { useAuth } from '@/data/auth'
 import type { LibraryEntry, LibraryStatus } from '@/types/library'
 import type { MediaType } from '@/types/media'
@@ -32,6 +33,7 @@ const activeType = ref<MediaFilter>('all')
 const sortOrder = ref<SortOrder>('title')
 const { account } = useAuth()
 const { entries, loading, error, refresh } = useLibraryEntries()
+const localizedEntries = useLocalizedLibraryEntries(entries)
 
 const hasEntries = computed(() => entries.value.length > 0)
 const movieCount = computed(
@@ -46,7 +48,7 @@ const seriesPercentage = computed(() =>
   totalCount.value ? (seriesCount.value / totalCount.value) * 100 : 0,
 )
 const filteredEntries = computed(() =>
-  entries.value.filter(
+  localizedEntries.value.filter(
     (entry) => activeType.value === 'all' || entry.mediaType === activeType.value,
   ),
 )
