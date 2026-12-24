@@ -120,17 +120,17 @@ function resetFilters() {
         </select>
       </label>
 
-      <div class="mt-1 flex flex-wrap justify-end gap-2 sm:col-span-full">
+      <div class="col-span-full mt-1 grid grid-cols-2 gap-2">
         <button
           type="button"
-          class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+          class="rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
           @click="resetFilters"
         >
           {{ t('reset') }}
         </button>
         <button
           type="submit"
-          class="rounded-lg bg-gray-950 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-950 dark:hover:bg-white"
+          class="rounded-lg bg-gray-950 px-2 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-950 dark:hover:bg-white"
         >
           {{ t('apply') }}
         </button>
